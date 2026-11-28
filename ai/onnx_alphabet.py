@@ -1,4 +1,5 @@
 """Frozen skeleton CNN using 21 hand landmarks, following its author's renderer."""
+
 import hashlib
 import importlib.util
 import json
@@ -14,20 +15,33 @@ class OnnxAlphabetClassifier:
         directory = ROOT / "models/onnx_alphabet"
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
         for entry in manifest["files"]:
-            if hashlib.sha256((directory / entry["path"]).read_bytes()).hexdigest() != entry["sha256"]:
+            if (
+                hashlib.sha256((directory / entry["path"]).read_bytes()).hexdigest()
+                != entry["sha256"]
+            ):
                 raise RuntimeError("ONNX asset checksum mismatch")
-        spec = importlib.util.spec_from_file_location("frozen_alphabet_preprocessing", directory / "preprocessing.py")
+        spec = importlib.util.spec_from_file_location(
+            "frozen_alphabet_preprocessing", directory / "preprocessing.py"
+        )
         renderer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(renderer)
         self.renderer = renderer
-        self.labels = (directory / "class_names.txt").read_text().strip().upper().split(",")
+        self.labels = (
+            (directory / "class_names.txt").read_text().strip().upper().split(",")
+        )
         if self.labels != list("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
             raise RuntimeError("Unexpected class ordering for frozen ONNX model")
-        self.supported_targets = [label for label in self.labels if label not in {"J", "Z"}]
+        self.supported_targets = [
+            label for label in self.labels if label not in {"J", "Z"}
+        ]
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
         options.inter_op_num_threads = 1
-        self.session = ort.InferenceSession(str(directory / "asl_cnn_model.onnx"), options, providers=["CPUExecutionProvider"])
+        self.session = ort.InferenceSession(
+            str(directory / "asl_cnn_model.onnx"),
+            options,
+            providers=["CPUExecutionProvider"],
+        )
         self.input_name = self.session.get_inputs()[0].name
         if self.session.get_inputs()[0].shape[1:] != [96, 96, 3]:
             raise RuntimeError("Unexpected ONNX input dimensions")
@@ -41,7 +55,12 @@ class OnnxAlphabetClassifier:
 
     def features(self, landmarks, width, height):
         points = np.asarray(landmarks, dtype=np.float32)
-        if points.shape != (21, 3) or not np.isfinite(points).all() or width <= 0 or height <= 0:
+        if (
+            points.shape != (21, 3)
+            or not np.isfinite(points).all()
+            or width <= 0
+            or height <= 0
+        ):
             raise ValueError("Invalid hand landmarks or image dimensions")
         if np.linalg.norm(points[9] - points[0]) < 1e-6:
             raise ValueError("Degenerate hand")
@@ -56,6 +75,10 @@ class OnnxAlphabetClassifier:
         if X.ndim != 4 or X.shape[1:] != (96, 96, 3) or not np.isfinite(X).all():
             raise ValueError("Expected RGB skeleton images [N,96,96,3]")
         logits = self.session.run(["logits"], {self.input_name: X})[0]
-        logits -= logits.max(axis=1, keepdims=True)
+        # Tìm giá trị lớn nhất trên từng hàng rồi trừ giá trị đó khỏi tất cả phần tử trong hàng. -> tránh tràn số
+        logits -= logits.max(
+            axis=1, keepdims=True
+        )  # logits là các giá trị điểm số thô do mô hình dự đoán, chưa phải xác suất.
+
         values = np.exp(logits)
         return values / values.sum(axis=1, keepdims=True)

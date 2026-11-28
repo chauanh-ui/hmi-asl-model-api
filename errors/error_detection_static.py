@@ -8,25 +8,26 @@ from errors.orientation import ORIENTATION_FEATURES
 GROUPS = {
     "handshape": np.arange(0, 40),  # 25 góc, 15 khoảng cách
     "orientation": np.arange(40, 44),  # 4 đặc trưng hướng bàn tay
-    "location": np.arange(44, 46),  # tọa độ cổ tay x, y
+    # tọa độ cổ tay x, y
 }
-FEATURE_COUNT = 46
+#  "location": np.arange(44, 46),
+FEATURE_COUNT = 44
 IDX = np.arange(FEATURE_COUNT)
 
 # Trọng số khi gộp điểm tổng; movement chưa được tính.
-WEIGHTS = {"handshape": 0.5, "orientation": 0.2, "location": 0.15}
+WEIGHTS = {"handshape": 0.5, "orientation": 0.2}  # , "location": 0.15
 
 # Sàn std ở đơn vị đặc trưng: góc đã chia 180, khoảng cách đã chuẩn hóa,
 # và tọa độ được lấy trực tiếp từ landmarks.
 STD_MIN = np.full(FEATURE_COUNT, 0.05)
 STD_MIN[:25] = 0.02
-STD_MIN[44:46] = 0.02  # tọa độ cổ tay
+# STD_MIN[44:46] = 0.02  # tọa độ cổ tay
 
 FEATURES = {
     **HANDSHAPE_FEATURES,
     **{index + 40: feature for index, feature in ORIENTATION_FEATURES.items()},
-    44: {"feature": "wrist_x", "unit": "normalized_coordinate", "scale": 1.0},
-    45: {"feature": "wrist_y", "unit": "normalized_coordinate", "scale": 1.0},
+    # 44: {"feature": "wrist_x", "unit": "normalized_coordinate", "scale": 1.0},
+    # 45: {"feature": "wrist_y", "unit": "normalized_coordinate", "scale": 1.0},
 }
 
 
@@ -65,12 +66,82 @@ def _score(z):
     return 100 * (1 - min(rmse, 4) / 4)
 
 
+def _detect_threshold_errors(x, target, mean, thresholds, use, names):
+    """Detect signed deviations when the template uses per-feature tolerances."""
+    z = (x - mean) / thresholds
+    result = {"components": {}}
+    for group in use:
+        indices = GROUPS[group]
+        deviations = []
+        finger_deviations = {}
+        finger_scores = {}
+
+        for index in indices:
+            feature_index = int(index)
+            metadata = FEATURES[feature_index]
+            scale = metadata["scale"]
+            signed_deviation = float(z[feature_index])
+            deviation = {
+                "feature": (names or {}).get(
+                    feature_index, metadata["feature"]
+                ),
+                "reference": round(float(mean[feature_index] * scale), 4),
+                "actual": round(float(x[feature_index] * scale), 4),
+                "delta": round(
+                    float((x[feature_index] - mean[feature_index]) * scale), 4
+                ),
+                "threshold": round(
+                    float(thresholds[feature_index] * scale), 4
+                ),
+                "signed_deviation": round(signed_deviation, 4),
+                "sign": int(np.sign(signed_deviation)),
+                "direction": (
+                    "excess"
+                    if signed_deviation > 0
+                    else "deficit"
+                    if signed_deviation < 0
+                    else "within_threshold"
+                ),
+                "unit": metadata["unit"],
+                "outside_threshold": abs(signed_deviation) > 1.0,
+            }
+            if "finger" in metadata:
+                finger = metadata["finger"]
+                deviation["finger"] = finger
+                finger_deviations.setdefault(finger, []).append(deviation)
+                finger_scores.setdefault(finger, []).append(signed_deviation)
+            deviations.append(deviation)
+
+        component = {
+            "score": round(float(_score(z[indices])), 1),
+            "deviations": deviations,
+        }
+        if group == "handshape":
+            component["fingers"] = {
+                finger: {
+                    "score": round(float(_score(finger_values)), 1),
+                    "deviations": finger_deviations[finger],
+                }
+                for finger, finger_values in finger_scores.items()
+            }
+        result["components"][group] = component
+
+    weights = np.array([WEIGHTS[group] for group in use])
+    scores = np.array(
+        [result["components"][group]["score"] for group in use], dtype=float
+    )
+    result["score"] = round(float((weights * scores).sum() / weights.sum()), 1)
+    result["target_label"] = target
+    return result
+
+
 def detect_errors(
     x,
     target,
     templates,
     names=None,
-    use=("handshape", "orientation", "location"),
+    use=("handshape", "orientation"),
+    thresholds=None,
 ):
     x = np.asarray(x, dtype=float)
     if x.shape != (FEATURE_COUNT,):
@@ -91,17 +162,30 @@ def detect_errors(
             "errors": ["no_hand"],
         }
 
-    mean, std = templates[target]
+    if thresholds is None:
+        mean, normalizer = templates[target]
+    else:
+        mean = templates[target]
+        normalizer = thresholds
     mean = np.asarray(mean, dtype=float)
-    std = np.asarray(std, dtype=float)
-    if mean.shape != (FEATURE_COUNT,) or std.shape != (FEATURE_COUNT,):
+    normalizer = np.asarray(normalizer, dtype=float)
+    if mean.shape != (FEATURE_COUNT,) or normalizer.shape != (FEATURE_COUNT,):
         raise ValueError(
-            f"Template của {target!r} phải có đúng {FEATURE_COUNT} đặc trưng"
+            f"Template và ngưỡng của {target!r} phải có đúng {FEATURE_COUNT} đặc trưng"
         )
-    if not np.isfinite(mean).all() or not np.isfinite(std).all() or (std <= 0).any():
-        raise ValueError(f"Template của {target!r} chứa mean/std không hợp lệ")
+    if (
+        not np.isfinite(mean).all()
+        or not np.isfinite(normalizer).all()
+        or (normalizer <= 0).any()
+    ):
+        raise ValueError(f"Template của {target!r} chứa mean/ngưỡng không hợp lệ")
 
-    z = (x - mean) / std
+    if thresholds is not None:
+        return _detect_threshold_errors(
+            x, target, mean, normalizer, use, names
+        )
+
+    z = (x - mean) / normalizer
 
     result = {"components": {}}
     for g in use:
@@ -146,10 +230,18 @@ def main(
     target,
     templates,
     names=None,
-    use=("handshape", "orientation", "location"),
+    use=("handshape", "orientation"),
+    thresholds=None,
 ):
     """Detect feature deviations using templates prepared and saved separately."""
-    return detect_errors(features, target, templates, names=names, use=use)
+    return detect_errors(
+        features,
+        target,
+        templates,
+        names=names,
+        use=use,
+        thresholds=thresholds,
+    )
 
 
 # Ví dụ output: mỗi thành phần chỉ giữ đặc trưng có |z_score| lớn nhất.

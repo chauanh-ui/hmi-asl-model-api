@@ -1,68 +1,145 @@
-import numpy as np
-from features import feature_extraction
-import cv2, numpy as np, mediapipe as mp
+from functools import lru_cache
 from pathlib import Path
+
+import cv2
+import numpy as np
 from tqdm import tqdm
 from errors.handshape import HANDSHAPE_FEATURES
 from errors.orientation import ORIENTATION_FEATURES
+from features import feature_extraction
+from features.extract_landmark_test.handmarker import (
+    DirectHandLandmarker,
+    enhance,
+    get_full_model_path,
+)
 
 GROUPS = {
     "handshape": np.arange(0, 40),  # 25 góc, 15 khoảng cách
     "orientation": np.arange(40, 44),  # 4 đặc trưng hướng bàn tay
-    "location": np.arange(44, 46),  # tọa độ cổ tay x, y
+    # "location": np.arange(44, 46),  # tọa độ cổ tay x, y
 }
-FEATURE_COUNT = 46
+FEATURE_COUNT = 44
 IDX = np.arange(FEATURE_COUNT)
 
 # Trọng số khi gộp điểm tổng; movement chưa được tính.
-WEIGHTS = {"handshape": 0.5, "orientation": 0.2, "location": 0.15}
+WEIGHTS = {"handshape": 0.5, "orientation": 0.2}  # "location": 0.15
 
 # Sàn std ở đơn vị đặc trưng: góc đã chia 180, khoảng cách đã chuẩn hóa,
 # và tọa độ được lấy trực tiếp từ landmarks.
 STD_MIN = np.full(FEATURE_COUNT, 0.05)
 STD_MIN[:25] = 0.02
-STD_MIN[44:46] = 0.02  # tọa độ cổ tay
+# STD_MIN[44:46] = 0.02  # tọa độ cổ tay
 
 FEATURES = {
     **HANDSHAPE_FEATURES,
     **{index + 40: feature for index, feature in ORIENTATION_FEATURES.items()},
-    44: {"feature": "wrist_x", "unit": "normalized_coordinate", "scale": 1.0},
-    45: {"feature": "wrist_y", "unit": "normalized_coordinate", "scale": 1.0},
 }
 
 
-hands = mp.solutions.hands.Hands(
-    static_image_mode=True, max_num_hands=1, min_detection_confidence=0.5
-)
+@lru_cache(maxsize=1)
+def _get_hand_landmarker():
+    return DirectHandLandmarker(get_full_model_path())
 
-# còn cần phải chuẩn hóa nữa bây
+
+def _extract_from_image(img, include_debug=False):
+    landmarker = _get_hand_landmarker()
+    detection = landmarker(img)
+    if detection is None:
+        return None, None
+
+    landmarks, _, frame_width, frame_height = detection
+    landmarks_xy = np.asarray(landmarks, dtype=float)[:, :2]
+    norm_landmarks = feature_extraction.preprocess_hand(
+        landmarks_xy, frame_width, frame_height
+    )
+    features = feature_extraction.extract_static_phonological_features(norm_landmarks)
+    debug_crop = (
+        enhance(landmarker.crop_from_landmarks(img, landmarks_xy))
+        if include_debug
+        else None
+    )
+    return features, debug_crop
 
 
 def extract_from_image(path):
     img = cv2.imread(str(path))
     if img is None:
         return None
-    res = hands.process(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-    if not res.multi_hand_landmarks:
-        return None
-    lm = np.array([[p.x, p.y, p.z] for p in res.multi_hand_landmarks[0].landmark])
-    norm_landmarks = feature_extraction.preprocess_hand(
-        lm, img.shape[1], img.shape[0]
-    )
-    return feature_extraction.extract_static_phonological_features(norm_landmarks)
+    features, _ = _extract_from_image(img)
+    return features
+
+
+def extract_from_image_with_debug(path):
+    img = cv2.imread(str(path))
+    if img is None:
+        raise ValueError(f"Cannot read image: {path}")
+    return _extract_from_image(img, include_debug=True)
+
+
+# def build_dataset(root, per_class=500, skip=("nothing",)):
+#     X, y = [], []
+#     for cls_dir in sorted(Path(root).iterdir()):
+#         if not cls_dir.is_dir() or cls_dir.name in skip:
+#             continue
+#         files = sorted(cls_dir.glob("*.jpg"))[:per_class]
+#         for f in tqdm(files, desc=cls_dir.name):
+#             # feat = extract_from_image(f)
+#             try:
+#                 feat = extract_from_image(f)
+#             except ValueError as e:
+#                 print(f"[SKIP] {f}: {e}")
+#                 continue
+#             if feat is not None:
+#                 X.append(feat)
+#                 y.append(cls_dir.name)
+#     return np.array(X), np.array(y)
 
 
 def build_dataset(root, per_class=500, skip=("nothing",)):
     X, y = [], []
+    statistics = {}
+
     for cls_dir in sorted(Path(root).iterdir()):
         if not cls_dir.is_dir() or cls_dir.name in skip:
             continue
+
         files = sorted(cls_dir.glob("*.jpg"))[:per_class]
+
+        success = 0
+        skipped = 0
+        no_hand = 0
+
         for f in tqdm(files, desc=cls_dir.name):
-            feat = extract_from_image(f)
-            if feat is not None:
+            try:
+                feat = extract_from_image(f)
+
+                if feat is None:
+                    no_hand += 1
+                    continue
+
                 X.append(feat)
                 y.append(cls_dir.name)
+                success += 1
+
+            except ValueError as e:
+                skipped += 1
+                print(f"[SKIP] {f.name}: {e}")
+
+        statistics[cls_dir.name] = {
+            "total": len(files),
+            "success": success,
+            "invalid_landmarks": skipped,
+            "no_hand_detected": no_hand,
+        }
+
+    print("\n===== DATASET STATISTICS =====")
+    for label, stats in statistics.items():
+        print(
+            f"{label}: {stats['success']}/{stats['total']} "
+            f"valid | {stats['invalid_landmarks']} invalid | "
+            f"{stats['no_hand_detected']} no hand"
+        )
+
     return np.array(X), np.array(y)
 
 
@@ -107,10 +184,13 @@ def save_templates(path, templates):
     np.savez_compressed(path, labels=labels, means=means, stds=stds)
 
 
-X, y = build_dataset("asl_alphabet_train/asl_alphabet_train", per_class=500)
-np.save("X.npy", X)
-np.save("y.npy", y)
+if __name__ == "__main__":
+    X, y = build_dataset(
+        "D:/thanhtuyen/HCI/dataset/asl_alphabet_train/asl_alphabet_train",
+        per_class=500,
+    )
+    np.save("X.npy", X)
+    np.save("y.npy", y)
 
-templates = build_templates(X, y)
-
-save_templates("asl_alphabet_train/asl_alphabet_train", templates)
+    templates = build_templates(X, y)
+    save_templates("dataset/asl_alphabet_train", templates)

@@ -202,17 +202,26 @@ class Engine:  # khởi tạo mô hình nhận diện chữ cái bằng o
         with self.lock:
             return self.classify(feature, target, start)
 
+    # xử lý một lượt thực hiện động tác ký hiệu J/Z,
+    # tổng hợp kết quả nhận diện nhiều frame
+    # trả về kết quả dự đoán kèm thông tin đánh giá chất lượng nhận diện
     def attempt(self, payload):  # nhận diện nhiều Frame cho J/Z
-        start = time.perf_counter()
-        target = payload.target_label.strip().upper()
-        total = len(payload.frames)
+        start = time.perf_counter()  # thời điểm bắt đầu
+        target = (
+            payload.target_label.strip().upper()
+        )  # nhãn kí hiệu cần nhận diện chuẩn hóa thành chữ in hoa
+        total = len(payload.frames)  # tổng số frame
 
-        def response(status, usable=0, accepted=0, votes=0, **values):
+        def response(
+            status, usable=0, accepted=0, votes=0, **values
+        ):  # trạng thái xử lí, số frame sử dụng được, số frame được chấp nhận, số phiếu cho nhãn, các thông tin bổ sung truyền vào hàm
             result = self.result(target, status, start, **values)
-            dynamic = result.recognition_method.startswith("trajectory_rules_")
+            dynamic = result.recognition_method.startswith(
+                "trajectory_rules_"
+            )  # Phân biệt nhận diện động và nhận diện thông thường -> trajectory_rules là True
             return AttemptPrediction(
                 **result.model_dump(),
-                client_attempt_id=payload.client_attempt_id,
+                client_attempt_id=payload.client_attempt_id,  # id lượt luyện tập
                 frames_received=total,
                 frames_usable=usable,
                 accepted_frames=None if dynamic else accepted,
@@ -249,22 +258,30 @@ class Engine:  # khởi tạo mô hình nhận diện chữ cái bằng o
                 if all(f.landmarks is None for f in payload.frames)
                 else "invalid_landmarks"
             )
-        with self.lock:
+        with self.lock:  # Khóa đồng bộ để tránh nhiều luồng truy cập đồng thời vào tài nguyên classifier trong vùng được bảo vệ.
             probabilities = self.classifier.predict_proba(np.asarray(features))
-        order = probabilities.argmax(axis=1)
-        maxima = probabilities.max(axis=1)
+        # tìm nhãn có xác suất cao nhất
+        order = probabilities.argmax(
+            axis=1
+        )  # Lấy vị trí của phần tử có xác suất cao nhất trên từng hàng.
+        maxima = probabilities.max(
+            axis=1
+        )  # Lấy giá trị xác suất lớn nhất của mỗi frame
         accepted = (maxima >= self.threshold) & np.isin(
             np.array(self.labels)[order], self.targets
-        )
+        )  # Nhãn dự đoán phải nằm trong danh sách các nhãn được phép nhận diện.
+        # cơ chế voting -> xem ai được bầu nhiều nhất
         counts = np.bincount(order[accepted], minlength=len(self.labels))
         winner = int(counts.argmax())
         votes = int(counts[winner])
         if votes == 0:
             return response("uncertain", usable=len(features))
         # Only confidences for the winning accepted label are averaged.
-        score = float(maxima[accepted & (order == winner)].mean())
+        score = float(
+            maxima[accepted & (order == winner)].mean()
+        )  # điểm tin cậy trung bình của các frame ủng hộ nhãn chiến thắng
         valid = votes >= 3 and votes / total >= 0.75
-        label = str(self.labels[winner])
+        label = str(self.labels[winner])  # so sánh với nhãn mục tiêu
         means = probabilities.mean(axis=0)
         top = np.argsort(means)[::-1][:3]
         return response(

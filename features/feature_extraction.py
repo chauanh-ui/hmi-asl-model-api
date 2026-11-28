@@ -20,9 +20,7 @@ def preprocess_hand(hand_landmarks, frame_width, frame_height):
         raise ValueError("frame dimensions must be positive")
 
     if hasattr(hand_landmarks, "landmark"):
-        points_px = pre.landmarks_to_pixels(
-            hand_landmarks, frame_width, frame_height
-        )
+        points_px = pre.landmarks_to_pixels(hand_landmarks, frame_width, frame_height)
     else:
         landmarks = np.asarray(hand_landmarks, dtype=float)
         if landmarks.shape not in ((21, 2), (21, 3)):
@@ -283,12 +281,20 @@ def calc_loc_change(hand_data, diff_length=5):
 def _get_hand(payload):
     """
     Trả về:
-      lmrk: (21, 2), chỉ chứa tọa độ x, y
+      lmrk: (frames, 21, 2), chỉ chứa tọa độ x, y
     """
     if payload.landmarks is None:
         raise ValueError("Landmarks không được để trống")
 
-    lmrk = np.array(payload.landmarks)[:, :2]
+    landmarks = np.asarray(payload.landmarks, dtype=float)
+    if landmarks.ndim == 2 and landmarks.shape in ((21, 2), (21, 3)):
+        landmarks = landmarks[np.newaxis, :, :]
+    elif landmarks.ndim != 3 or landmarks.shape[1:] not in ((21, 2), (21, 3)):
+        raise ValueError("landmarks must have shape (21, 2/3) or (frames, 21, 2/3)")
+    if not np.isfinite(landmarks).all():
+        raise ValueError("landmarks must contain only finite values")
+
+    lmrk = landmarks[:, :, :2]
 
     # return lmrk
     return lmrk, "l_hand"
@@ -341,9 +347,7 @@ def extract_static_phonological_features(
         if frame_width <= 0 or frame_height <= 0:
             raise ValueError("frame dimensions must be positive")
         normalized_xy = landmarks[:, :2]
-        geometry_xy = normalized_xy * np.array(
-            [frame_width, frame_height], dtype=float
-        )
+        geometry_xy = normalized_xy * np.array([frame_width, frame_height], dtype=float)
     else:
         raise ValueError(
             "landmarks must be a finite array with shape (21, 2) or (21, 3)"
@@ -353,13 +357,13 @@ def extract_static_phonological_features(
 
     angles = calc_angles_per_frame(frame)[0]
     distances = calc_distance_per_frame(frame)[0]
-    wrist = normalized_xy[0]
+    # wrist = normalized_xy[0]
     orientation = calc_hand_orientation_2d(frame, is_left=is_left)[0]
 
-    features = np.concatenate([angles, distances, orientation, wrist])
-    if features.shape != (46,):
+    features = np.concatenate([angles, distances, orientation])
+    if features.shape != (44,):
         raise RuntimeError(
-            f"Expected 46 static phonological features, got {len(features)}"
+            f"Expected 44 static phonological features, got {len(features)}"
         )
     return features
 

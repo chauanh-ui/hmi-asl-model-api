@@ -1,0 +1,272 @@
+{
+  "dataset": "D:\\thanhtuyen\\HCI\\model landmark static\\hmi-asl-model-api\\dataset\\ASL_Hg",
+  "confidence_field": "MediaPipe handedness classification score",
+  "min_confidence": 0.5,
+  "min_detection_confidence": 0.5,
+  "canonical_handedness": "Right",
+  "overall": {
+    "total": 26000,
+    "detected": 25980,
+    "accepted": 25980,
+    "detection_rate": 0.9992307692307693,
+    "accepted_rate": 0.9992307692307693
+  },
+  "by_person": {
+    "P1": {
+      "total": 2600,
+      "detected": 2600,
+      "accepted": 2600,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "P10": {
+      "total": 2600,
+      "detected": 2600,
+      "accepted": 2600,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "P2": {
+      "total": 2600,
+      "detected": 2600,
+      "accepted": 2600,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "P3": {
+      "total": 2600,
+      "detected": 2597,
+      "accepted": 2597,
+      "detection_rate": 0.9988461538461538,
+      "accepted_rate": 0.9988461538461538
+    },
+    "P4": {
+      "total": 2600,
+      "detected": 2600,
+      "accepted": 2600,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "P5": {
+      "total": 2600,
+      "detected": 2600,
+      "accepted": 2600,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "P6": {
+      "total": 2600,
+      "detected": 2600,
+      "accepted": 2600,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "P7": {
+      "total": 2600,
+      "detected": 2600,
+      "accepted": 2600,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "P8": {
+      "total": 2600,
+      "detected": 2583,
+      "accepted": 2583,
+      "detection_rate": 0.9934615384615385,
+      "accepted_rate": 0.9934615384615385
+    },
+    "P9": {
+      "total": 2600,
+      "detected": 2600,
+      "accepted": 2600,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    }
+  },
+  "by_letter": {
+    "A": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "B": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "C": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "D": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "E": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "F": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "G": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "H": {
+      "total": 1000,
+      "detected": 983,
+      "accepted": 983,
+      "detection_rate": 0.983,
+      "accepted_rate": 0.983
+    },
+    "I": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "J": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "K": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "L": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "M": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "N": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "O": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "P": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "Q": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "R": {
+      "total": 1000,
+      "detected": 997,
+      "accepted": 997,
+      "detection_rate": 0.997,
+      "accepted_rate": 0.997
+    },
+    "S": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "T": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "U": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "V": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "W": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "X": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "Y": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    },
+    "Z": {
+      "total": 1000,
+      "detected": 1000,
+      "accepted": 1000,
+      "detection_rate": 1.0,
+      "accepted_rate": 1.0
+    }
+  },
+  "rejected_count": 20,
+  "accepted_count": 25980
+}

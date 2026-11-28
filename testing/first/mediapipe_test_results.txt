@@ -1,0 +1,21 @@
+B_test.jpg
+  goc             True
+  pad 0.25 replicate False | constant False
+  pad 0.5  replicate False | constant False
+  pad 0.75 replicate True | constant True
+  pad 1.0  replicate True | constant False
+  complexity=0    True
+X_test.jpg
+  goc             False
+  pad 0.25 replicate True | constant True
+  pad 0.5  replicate True | constant True
+  pad 0.75 replicate True | constant True
+  pad 1.0  replicate True | constant True
+  complexity=0    True
+Y_test.jpg
+  goc             True
+  pad 0.25 replicate True | constant True
+  pad 0.5  replicate True | constant True
+  pad 0.75 replicate True | constant True
+  pad 1.0  replicate True | constant True
+  complexity=0    True

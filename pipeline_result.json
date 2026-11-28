@@ -1,0 +1,1185 @@
+{
+  "components": {
+    "handshape": {
+      "score": 85.5,
+      "deviations": [
+        {
+          "feature": "thumb_mcp_angle",
+          "reference": 114.9708,
+          "actual": 124.6071,
+          "delta": 9.6363,
+          "threshold": 46.2422,
+          "signed_deviation": 0.2084,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "thumb"
+        },
+        {
+          "feature": "thumb_base_angle",
+          "reference": 102.0876,
+          "actual": 98.2032,
+          "delta": -3.8844,
+          "threshold": 22.7591,
+          "signed_deviation": -0.1707,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "thumb"
+        },
+        {
+          "feature": "index_pip_angle",
+          "reference": 67.8281,
+          "actual": 12.8328,
+          "delta": -54.9952,
+          "threshold": 100.359,
+          "signed_deviation": -0.548,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "index"
+        },
+        {
+          "feature": "index_mcp_angle",
+          "reference": 42.0898,
+          "actual": 36.4799,
+          "delta": -5.6099,
+          "threshold": 46.307,
+          "signed_deviation": -0.1211,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "index"
+        },
+        {
+          "feature": "middle_pip_angle",
+          "reference": 81.9668,
+          "actual": 16.2532,
+          "delta": -65.7136,
+          "threshold": 121.8758,
+          "signed_deviation": -0.5392,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "middle"
+        },
+        {
+          "feature": "middle_mcp_angle",
+          "reference": 34.4966,
+          "actual": 37.0536,
+          "delta": 2.557,
+          "threshold": 32.224,
+          "signed_deviation": 0.0794,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "middle"
+        },
+        {
+          "feature": "ring_pip_angle",
+          "reference": 80.048,
+          "actual": 22.5114,
+          "delta": -57.5366,
+          "threshold": 124.436,
+          "signed_deviation": -0.4624,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "ring"
+        },
+        {
+          "feature": "ring_mcp_angle",
+          "reference": 27.089,
+          "actual": 45.3924,
+          "delta": 18.3034,
+          "threshold": 26.1385,
+          "signed_deviation": 0.7002,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "ring"
+        },
+        {
+          "feature": "pinky_pip_angle",
+          "reference": 115.8185,
+          "actual": 75.3681,
+          "delta": -40.4505,
+          "threshold": 78.6718,
+          "signed_deviation": -0.5142,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "pinky"
+        },
+        {
+          "feature": "pinky_mcp_angle",
+          "reference": 22.8147,
+          "actual": 26.5104,
+          "delta": 3.6957,
+          "threshold": 34.475,
+          "signed_deviation": 0.1072,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "pinky"
+        },
+        {
+          "feature": "thumb_ip_angle",
+          "reference": 165.5542,
+          "actual": 174.0025,
+          "delta": 8.4483,
+          "threshold": 11.5178,
+          "signed_deviation": 0.7335,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "thumb"
+        },
+        {
+          "feature": "index_pip_inner_angle",
+          "reference": 76.5748,
+          "actual": 16.6302,
+          "delta": -59.9446,
+          "threshold": 113.2205,
+          "signed_deviation": -0.5295,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "index"
+        },
+        {
+          "feature": "index_dip_angle",
+          "reference": 159.637,
+          "actual": 172.345,
+          "delta": 12.7081,
+          "threshold": 41.9176,
+          "signed_deviation": 0.3032,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "index"
+        },
+        {
+          "feature": "middle_pip_inner_angle",
+          "reference": 85.9727,
+          "actual": 19.2243,
+          "delta": -66.7484,
+          "threshold": 102.374,
+          "signed_deviation": -0.652,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "middle"
+        },
+        {
+          "feature": "middle_dip_angle",
+          "reference": 157.277,
+          "actual": 173.6768,
+          "delta": 16.3999,
+          "threshold": 50.0997,
+          "signed_deviation": 0.3273,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "middle"
+        },
+        {
+          "feature": "ring_pip_inner_angle",
+          "reference": 86.9888,
+          "actual": 28.8249,
+          "delta": -58.1639,
+          "threshold": 109.9068,
+          "signed_deviation": -0.5292,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "ring"
+        },
+        {
+          "feature": "ring_dip_angle",
+          "reference": 147.1478,
+          "actual": 166.0287,
+          "delta": 18.8809,
+          "threshold": 42.5631,
+          "signed_deviation": 0.4436,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "ring"
+        },
+        {
+          "feature": "pinky_pip_inner_angle",
+          "reference": 124.5944,
+          "actual": 84.1464,
+          "delta": -40.448,
+          "threshold": 84.4536,
+          "signed_deviation": -0.4789,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "pinky"
+        },
+        {
+          "feature": "pinky_dip_angle",
+          "reference": 142.0777,
+          "actual": 158.8024,
+          "delta": 16.7246,
+          "threshold": 128.651,
+          "signed_deviation": 0.13,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "pinky"
+        },
+        {
+          "feature": "thumb_index_spread_angle",
+          "reference": 41.1947,
+          "actual": 41.1317,
+          "delta": -0.0629,
+          "threshold": 20.6671,
+          "signed_deviation": -0.003,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "thumb_index"
+        },
+        {
+          "feature": "index_pinky_spread_angle",
+          "reference": 35.5433,
+          "actual": 30.3656,
+          "delta": -5.1777,
+          "threshold": 46.1824,
+          "signed_deviation": -0.1121,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "index_pinky"
+        },
+        {
+          "feature": "ring_pinky_angle",
+          "reference": 18.8746,
+          "actual": 33.3612,
+          "delta": 14.4866,
+          "threshold": 27.4031,
+          "signed_deviation": 0.5286,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "ring_pinky"
+        },
+        {
+          "feature": "index_middle_angle",
+          "reference": 14.6187,
+          "actual": 42.4381,
+          "delta": 27.8194,
+          "threshold": 16.8072,
+          "signed_deviation": 1.6552,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": true,
+          "finger": "index_middle"
+        },
+        {
+          "feature": "thumb_pinky_angle",
+          "reference": 51.1119,
+          "actual": 65.0163,
+          "delta": 13.9045,
+          "threshold": 72.769,
+          "signed_deviation": 0.1911,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "thumb_pinky"
+        },
+        {
+          "feature": "index_pinky_angle",
+          "reference": 43.879,
+          "actual": 55.0105,
+          "delta": 11.1315,
+          "threshold": 36.2524,
+          "signed_deviation": 0.3071,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "degree",
+          "outside_threshold": false,
+          "finger": "index_pinky"
+        },
+        {
+          "feature": "wrist_thumb_distance",
+          "reference": 0.9039,
+          "actual": 1.1721,
+          "delta": 0.2682,
+          "threshold": 0.6082,
+          "signed_deviation": 0.4409,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "thumb"
+        },
+        {
+          "feature": "wrist_index_distance",
+          "reference": 0.7367,
+          "actual": 0.8729,
+          "delta": 0.1362,
+          "threshold": 0.359,
+          "signed_deviation": 0.3793,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "index"
+        },
+        {
+          "feature": "wrist_middle_distance",
+          "reference": 0.58,
+          "actual": 0.8051,
+          "delta": 0.2251,
+          "threshold": 0.1944,
+          "signed_deviation": 1.1578,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": true,
+          "finger": "middle"
+        },
+        {
+          "feature": "wrist_ring_distance",
+          "reference": 0.5202,
+          "actual": 0.7966,
+          "delta": 0.2764,
+          "threshold": 0.247,
+          "signed_deviation": 1.1189,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": true,
+          "finger": "ring"
+        },
+        {
+          "feature": "wrist_pinky_distance",
+          "reference": 0.4441,
+          "actual": 0.5444,
+          "delta": 0.1003,
+          "threshold": 0.4503,
+          "signed_deviation": 0.2228,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "pinky"
+        },
+        {
+          "feature": "thumb_index_distance",
+          "reference": 0.5921,
+          "actual": 0.7711,
+          "delta": 0.179,
+          "threshold": 0.2035,
+          "signed_deviation": 0.8797,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "thumb_index"
+        },
+        {
+          "feature": "thumb_middle_distance",
+          "reference": 0.492,
+          "actual": 0.6225,
+          "delta": 0.1305,
+          "threshold": 0.1407,
+          "signed_deviation": 0.9278,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "thumb_middle"
+        },
+        {
+          "feature": "thumb_ring_distance",
+          "reference": 0.3865,
+          "actual": 0.4761,
+          "delta": 0.0896,
+          "threshold": 0.1243,
+          "signed_deviation": 0.7206,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "thumb_ring"
+        },
+        {
+          "feature": "thumb_pinky_distance",
+          "reference": 0.4922,
+          "actual": 0.6454,
+          "delta": 0.1532,
+          "threshold": 0.148,
+          "signed_deviation": 1.0353,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": true,
+          "finger": "thumb_pinky"
+        },
+        {
+          "feature": "index_middle_distance",
+          "reference": 0.1691,
+          "actual": 0.1762,
+          "delta": 0.0071,
+          "threshold": 0.1009,
+          "signed_deviation": 0.0705,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "index_middle"
+        },
+        {
+          "feature": "index_ring_distance",
+          "reference": 0.3368,
+          "actual": 0.3511,
+          "delta": 0.0143,
+          "threshold": 0.1969,
+          "signed_deviation": 0.0726,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "index_ring"
+        },
+        {
+          "feature": "index_pinky_distance",
+          "reference": 0.5086,
+          "actual": 0.4882,
+          "delta": -0.0205,
+          "threshold": 0.2189,
+          "signed_deviation": -0.0934,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "index_pinky"
+        },
+        {
+          "feature": "middle_ring_distance",
+          "reference": 0.2004,
+          "actual": 0.1757,
+          "delta": -0.0248,
+          "threshold": 0.0848,
+          "signed_deviation": -0.2924,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "middle_ring"
+        },
+        {
+          "feature": "middle_pinky_distance",
+          "reference": 0.3667,
+          "actual": 0.3419,
+          "delta": -0.0248,
+          "threshold": 0.3561,
+          "signed_deviation": -0.0697,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "middle_pinky"
+        },
+        {
+          "feature": "ring_pinky_distance",
+          "reference": 0.1944,
+          "actual": 0.2635,
+          "delta": 0.0691,
+          "threshold": 0.2637,
+          "signed_deviation": 0.2622,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "palm_ratio",
+          "outside_threshold": false,
+          "finger": "ring_pinky"
+        }
+      ],
+      "fingers": {
+        "thumb": {
+          "score": 88.8,
+          "deviations": [
+            {
+              "feature": "thumb_mcp_angle",
+              "reference": 114.9708,
+              "actual": 124.6071,
+              "delta": 9.6363,
+              "threshold": 46.2422,
+              "signed_deviation": 0.2084,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "thumb"
+            },
+            {
+              "feature": "thumb_base_angle",
+              "reference": 102.0876,
+              "actual": 98.2032,
+              "delta": -3.8844,
+              "threshold": 22.7591,
+              "signed_deviation": -0.1707,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "thumb"
+            },
+            {
+              "feature": "thumb_ip_angle",
+              "reference": 165.5542,
+              "actual": 174.0025,
+              "delta": 8.4483,
+              "threshold": 11.5178,
+              "signed_deviation": 0.7335,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "thumb"
+            },
+            {
+              "feature": "wrist_thumb_distance",
+              "reference": 0.9039,
+              "actual": 1.1721,
+              "delta": 0.2682,
+              "threshold": 0.6082,
+              "signed_deviation": 0.4409,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "thumb"
+            }
+          ]
+        },
+        "index": {
+          "score": 89.8,
+          "deviations": [
+            {
+              "feature": "index_pip_angle",
+              "reference": 67.8281,
+              "actual": 12.8328,
+              "delta": -54.9952,
+              "threshold": 100.359,
+              "signed_deviation": -0.548,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "index"
+            },
+            {
+              "feature": "index_mcp_angle",
+              "reference": 42.0898,
+              "actual": 36.4799,
+              "delta": -5.6099,
+              "threshold": 46.307,
+              "signed_deviation": -0.1211,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "index"
+            },
+            {
+              "feature": "index_pip_inner_angle",
+              "reference": 76.5748,
+              "actual": 16.6302,
+              "delta": -59.9446,
+              "threshold": 113.2205,
+              "signed_deviation": -0.5295,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "index"
+            },
+            {
+              "feature": "index_dip_angle",
+              "reference": 159.637,
+              "actual": 172.345,
+              "delta": 12.7081,
+              "threshold": 41.9176,
+              "signed_deviation": 0.3032,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "index"
+            },
+            {
+              "feature": "wrist_index_distance",
+              "reference": 0.7367,
+              "actual": 0.8729,
+              "delta": 0.1362,
+              "threshold": 0.359,
+              "signed_deviation": 0.3793,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "index"
+            }
+          ]
+        },
+        "middle": {
+          "score": 83.5,
+          "deviations": [
+            {
+              "feature": "middle_pip_angle",
+              "reference": 81.9668,
+              "actual": 16.2532,
+              "delta": -65.7136,
+              "threshold": 121.8758,
+              "signed_deviation": -0.5392,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "middle"
+            },
+            {
+              "feature": "middle_mcp_angle",
+              "reference": 34.4966,
+              "actual": 37.0536,
+              "delta": 2.557,
+              "threshold": 32.224,
+              "signed_deviation": 0.0794,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "middle"
+            },
+            {
+              "feature": "middle_pip_inner_angle",
+              "reference": 85.9727,
+              "actual": 19.2243,
+              "delta": -66.7484,
+              "threshold": 102.374,
+              "signed_deviation": -0.652,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "middle"
+            },
+            {
+              "feature": "middle_dip_angle",
+              "reference": 157.277,
+              "actual": 173.6768,
+              "delta": 16.3999,
+              "threshold": 50.0997,
+              "signed_deviation": 0.3273,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "middle"
+            },
+            {
+              "feature": "wrist_middle_distance",
+              "reference": 0.58,
+              "actual": 0.8051,
+              "delta": 0.2251,
+              "threshold": 0.1944,
+              "signed_deviation": 1.1578,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": true,
+              "finger": "middle"
+            }
+          ]
+        },
+        "ring": {
+          "score": 82.6,
+          "deviations": [
+            {
+              "feature": "ring_pip_angle",
+              "reference": 80.048,
+              "actual": 22.5114,
+              "delta": -57.5366,
+              "threshold": 124.436,
+              "signed_deviation": -0.4624,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "ring"
+            },
+            {
+              "feature": "ring_mcp_angle",
+              "reference": 27.089,
+              "actual": 45.3924,
+              "delta": 18.3034,
+              "threshold": 26.1385,
+              "signed_deviation": 0.7002,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "ring"
+            },
+            {
+              "feature": "ring_pip_inner_angle",
+              "reference": 86.9888,
+              "actual": 28.8249,
+              "delta": -58.1639,
+              "threshold": 109.9068,
+              "signed_deviation": -0.5292,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "ring"
+            },
+            {
+              "feature": "ring_dip_angle",
+              "reference": 147.1478,
+              "actual": 166.0287,
+              "delta": 18.8809,
+              "threshold": 42.5631,
+              "signed_deviation": 0.4436,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "ring"
+            },
+            {
+              "feature": "wrist_ring_distance",
+              "reference": 0.5202,
+              "actual": 0.7966,
+              "delta": 0.2764,
+              "threshold": 0.247,
+              "signed_deviation": 1.1189,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": true,
+              "finger": "ring"
+            }
+          ]
+        },
+        "pinky": {
+          "score": 91.5,
+          "deviations": [
+            {
+              "feature": "pinky_pip_angle",
+              "reference": 115.8185,
+              "actual": 75.3681,
+              "delta": -40.4505,
+              "threshold": 78.6718,
+              "signed_deviation": -0.5142,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "pinky"
+            },
+            {
+              "feature": "pinky_mcp_angle",
+              "reference": 22.8147,
+              "actual": 26.5104,
+              "delta": 3.6957,
+              "threshold": 34.475,
+              "signed_deviation": 0.1072,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "pinky"
+            },
+            {
+              "feature": "pinky_pip_inner_angle",
+              "reference": 124.5944,
+              "actual": 84.1464,
+              "delta": -40.448,
+              "threshold": 84.4536,
+              "signed_deviation": -0.4789,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "pinky"
+            },
+            {
+              "feature": "pinky_dip_angle",
+              "reference": 142.0777,
+              "actual": 158.8024,
+              "delta": 16.7246,
+              "threshold": 128.651,
+              "signed_deviation": 0.13,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "pinky"
+            },
+            {
+              "feature": "wrist_pinky_distance",
+              "reference": 0.4441,
+              "actual": 0.5444,
+              "delta": 0.1003,
+              "threshold": 0.4503,
+              "signed_deviation": 0.2228,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "pinky"
+            }
+          ]
+        },
+        "thumb_index": {
+          "score": 84.4,
+          "deviations": [
+            {
+              "feature": "thumb_index_spread_angle",
+              "reference": 41.1947,
+              "actual": 41.1317,
+              "delta": -0.0629,
+              "threshold": 20.6671,
+              "signed_deviation": -0.003,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "thumb_index"
+            },
+            {
+              "feature": "thumb_index_distance",
+              "reference": 0.5921,
+              "actual": 0.7711,
+              "delta": 0.179,
+              "threshold": 0.2035,
+              "signed_deviation": 0.8797,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "thumb_index"
+            }
+          ]
+        },
+        "index_pinky": {
+          "score": 95.1,
+          "deviations": [
+            {
+              "feature": "index_pinky_spread_angle",
+              "reference": 35.5433,
+              "actual": 30.3656,
+              "delta": -5.1777,
+              "threshold": 46.1824,
+              "signed_deviation": -0.1121,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "index_pinky"
+            },
+            {
+              "feature": "index_pinky_angle",
+              "reference": 43.879,
+              "actual": 55.0105,
+              "delta": 11.1315,
+              "threshold": 36.2524,
+              "signed_deviation": 0.3071,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "index_pinky"
+            },
+            {
+              "feature": "index_pinky_distance",
+              "reference": 0.5086,
+              "actual": 0.4882,
+              "delta": -0.0205,
+              "threshold": 0.2189,
+              "signed_deviation": -0.0934,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "index_pinky"
+            }
+          ]
+        },
+        "ring_pinky": {
+          "score": 89.6,
+          "deviations": [
+            {
+              "feature": "ring_pinky_angle",
+              "reference": 18.8746,
+              "actual": 33.3612,
+              "delta": 14.4866,
+              "threshold": 27.4031,
+              "signed_deviation": 0.5286,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "ring_pinky"
+            },
+            {
+              "feature": "ring_pinky_distance",
+              "reference": 0.1944,
+              "actual": 0.2635,
+              "delta": 0.0691,
+              "threshold": 0.2637,
+              "signed_deviation": 0.2622,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "ring_pinky"
+            }
+          ]
+        },
+        "index_middle": {
+          "score": 70.7,
+          "deviations": [
+            {
+              "feature": "index_middle_angle",
+              "reference": 14.6187,
+              "actual": 42.4381,
+              "delta": 27.8194,
+              "threshold": 16.8072,
+              "signed_deviation": 1.6552,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": true,
+              "finger": "index_middle"
+            },
+            {
+              "feature": "index_middle_distance",
+              "reference": 0.1691,
+              "actual": 0.1762,
+              "delta": 0.0071,
+              "threshold": 0.1009,
+              "signed_deviation": 0.0705,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "index_middle"
+            }
+          ]
+        },
+        "thumb_pinky": {
+          "score": 81.4,
+          "deviations": [
+            {
+              "feature": "thumb_pinky_angle",
+              "reference": 51.1119,
+              "actual": 65.0163,
+              "delta": 13.9045,
+              "threshold": 72.769,
+              "signed_deviation": 0.1911,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "degree",
+              "outside_threshold": false,
+              "finger": "thumb_pinky"
+            },
+            {
+              "feature": "thumb_pinky_distance",
+              "reference": 0.4922,
+              "actual": 0.6454,
+              "delta": 0.1532,
+              "threshold": 0.148,
+              "signed_deviation": 1.0353,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": true,
+              "finger": "thumb_pinky"
+            }
+          ]
+        },
+        "thumb_middle": {
+          "score": 76.8,
+          "deviations": [
+            {
+              "feature": "thumb_middle_distance",
+              "reference": 0.492,
+              "actual": 0.6225,
+              "delta": 0.1305,
+              "threshold": 0.1407,
+              "signed_deviation": 0.9278,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "thumb_middle"
+            }
+          ]
+        },
+        "thumb_ring": {
+          "score": 82.0,
+          "deviations": [
+            {
+              "feature": "thumb_ring_distance",
+              "reference": 0.3865,
+              "actual": 0.4761,
+              "delta": 0.0896,
+              "threshold": 0.1243,
+              "signed_deviation": 0.7206,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "thumb_ring"
+            }
+          ]
+        },
+        "index_ring": {
+          "score": 98.2,
+          "deviations": [
+            {
+              "feature": "index_ring_distance",
+              "reference": 0.3368,
+              "actual": 0.3511,
+              "delta": 0.0143,
+              "threshold": 0.1969,
+              "signed_deviation": 0.0726,
+              "sign": 1,
+              "direction": "excess",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "index_ring"
+            }
+          ]
+        },
+        "middle_ring": {
+          "score": 92.7,
+          "deviations": [
+            {
+              "feature": "middle_ring_distance",
+              "reference": 0.2004,
+              "actual": 0.1757,
+              "delta": -0.0248,
+              "threshold": 0.0848,
+              "signed_deviation": -0.2924,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "middle_ring"
+            }
+          ]
+        },
+        "middle_pinky": {
+          "score": 98.3,
+          "deviations": [
+            {
+              "feature": "middle_pinky_distance",
+              "reference": 0.3667,
+              "actual": 0.3419,
+              "delta": -0.0248,
+              "threshold": 0.3561,
+              "signed_deviation": -0.0697,
+              "sign": -1,
+              "direction": "deficit",
+              "unit": "palm_ratio",
+              "outside_threshold": false,
+              "finger": "middle_pinky"
+            }
+          ]
+        }
+      }
+    },
+    "orientation": {
+      "score": 59.4,
+      "deviations": [
+        {
+          "feature": "palm_roll_sin",
+          "reference": 0.1088,
+          "actual": 0.0606,
+          "delta": -0.0481,
+          "threshold": 0.9908,
+          "signed_deviation": -0.0486,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "unitless",
+          "outside_threshold": false
+        },
+        {
+          "feature": "palm_roll_cos",
+          "reference": 0.9818,
+          "actual": 0.9982,
+          "delta": 0.0164,
+          "threshold": 0.15,
+          "signed_deviation": 0.1092,
+          "sign": 1,
+          "direction": "excess",
+          "unit": "unitless",
+          "outside_threshold": false
+        },
+        {
+          "feature": "palm_horizontal_axis_x",
+          "reference": 0.8619,
+          "actual": -0.968,
+          "delta": -1.8299,
+          "threshold": 0.5649,
+          "signed_deviation": -3.2397,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "unitless",
+          "outside_threshold": true
+        },
+        {
+          "feature": "palm_horizontal_axis_y",
+          "reference": 0.5069,
+          "actual": 0.2508,
+          "delta": -0.256,
+          "threshold": 1.1756,
+          "signed_deviation": -0.2178,
+          "sign": -1,
+          "direction": "deficit",
+          "unit": "unitless",
+          "outside_threshold": false
+        }
+      ]
+    }
+  },
+  "score": 78.0,
+  "target_label": "M",
+  "input": {
+    "type": "image",
+    "path": "D:\\thanhtuyen\\HCI\\model landmark static\\hmi-asl-model-api\\testing\\image_asl\\m.png"
+  }
+}
