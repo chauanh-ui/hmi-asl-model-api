@@ -81,6 +81,6 @@ Test: `python -m unittest api.testing.test_feedback_api feedback.testing.test_fe
 
 - Trang thu dữ liệu tay thật: https://tree115.github.io/signora-collector/ (repo `tree115/signora-collector`),
   dữ liệu tự gửi về Google Drive của Chi (thư mục "Signora Collector data"). Script đọc dữ liệu
-  `scripts/collector_data.py` nằm ở nhánh `chi/collector` (máy Chi, **chưa commit**).
+  `scripts/collector_data.py` nằm ở nhánh `chi/collector` (đã push).
 - Chưa có chế độ ghi log lượt thử trên AI để đo feedback với người thật (đề xuất: bật bằng biến môi
   trường, ghi landmark + kết quả ra file JSONL, rồi viết script tính tỷ lệ chỉ đúng thành phần).
