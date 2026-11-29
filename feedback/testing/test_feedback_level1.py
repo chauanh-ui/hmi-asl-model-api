@@ -6,6 +6,62 @@ Chạy: python -m unittest feedback.testing.test_feedback_level1 -v
 import json
 import unittest
 
+from feedback.feedback_generation import primary_component_results
+
+
+def _det(**scores):
+    """detection giả: group -> (score, |z| lớn nhất hoặc None nếu không lệch)."""
+    comps = {}
+    for group, (score, z) in scores.items():
+        devs = [] if z is None else [{"feature": "f", "z_score": z}]
+        comps[group] = {"score": score, "deviations": devs}
+    return {"components": comps}
+
+
+class PrimaryComponentTests(unittest.TestCase):
+    def test_largest_z_wins_others_suppressed(self):
+        # Ca thật ở màn luyện chữ B (tay làm chữ A): H z=47, L z=7.1, O z=2.67.
+        res, sup = primary_component_results(_det(handshape=(19.8, 47.25), location=(28.8, 7.1), orientation=(54.2, 2.67)))
+        self.assertEqual(res, {"H": False})
+        self.assertEqual(sup, ["L", "O"])
+
+    def test_score_not_used_across_groups(self):
+        # Hình dạng 1 ngón lệch hẳn (z=6, điểm 84) vs hướng lệch nhẹ (z=3, điểm 62.5).
+        res, sup = primary_component_results(_det(handshape=(84.2, 6.0), orientation=(62.5, 3.0), location=(100, None)))
+        self.assertEqual(res, {"H": False, "L": True})
+        self.assertEqual(sup, ["O"])
+
+    def test_undeviated_components_stay_correct(self):
+        res, sup = primary_component_results(_det(handshape=(95, None), orientation=(40, 3), location=(90, None)))
+        self.assertEqual(res, {"H": True, "O": False, "L": True})
+        self.assertEqual(sup, [])
+
+    def test_tie_on_z_broken_by_lower_score(self):
+        res, _ = primary_component_results(_det(handshape=(70, 4.0), orientation=(40, 4.0)))
+        self.assertEqual(res["O"], False)
+        self.assertNotIn("H", res)
+
+    def test_clear_orientation_error_reported_first(self):
+        # Làm P thay cho K: hướng lệch rõ, hình dạng cũng lệch do ảnh 2D -> báo hướng.
+        det = _det(handshape=(10, 20.9), orientation=(30, 12.8))
+        det["components"]["handshape"]["strength"] = 20.9
+        det["components"]["orientation"]["strength"] = 12.8
+        res, sup = primary_component_results(det)
+        self.assertEqual(res, {"O": False})
+        self.assertEqual(sup, ["H"])
+
+    def test_weak_orientation_does_not_jump_queue(self):
+        det = _det(handshape=(20, 9.0), orientation=(60, 3.0))
+        det["components"]["handshape"]["strength"] = 9.0
+        det["components"]["orientation"]["strength"] = 3.0
+        res, _ = primary_component_results(det)
+        self.assertEqual(res, {"H": False})
+
+    def test_nothing_flagged_or_not_evaluated(self):
+        self.assertEqual(primary_component_results(_det(handshape=(95, None))), ({}, []))
+        self.assertEqual(primary_component_results({"errors": ["no_hand"]}), ({}, []))
+        self.assertEqual(primary_component_results(None), ({}, []))
+
 from feedback.feedback_generation import (
     LEVEL1_MESSAGES,
     SIGN_HANDSHAPE_TIPS,

@@ -261,6 +261,61 @@ def component_results_from_detection(detection, threshold_score=None):
     return results
 
 
+def _worst_z(info):
+    return max((abs(d.get("z_score") or 0) for d in (info or {}).get("deviations") or []), default=0.0)
+
+
+def _strength(info):
+    """Độ lệch của một thành phần: 'strength' (trung bình |z| 2 đặc trưng lệch nhất)
+    nếu error detection có trả, không thì |z| lớn nhất."""
+    value = (info or {}).get("strength")
+    return float(value) if value is not None else _worst_z(info)
+
+
+# Hướng sai làm các ngón trông khác đi trên ảnh 2D (co ngắn phối cảnh), nên đặc trưng
+# hình dạng cũng lệch theo. Vì vậy hướng lệch rõ (>= ngưỡng này) thì báo hướng trước.
+# Ngưỡng chọn bằng leave-one-signer-out trên ASL-HG (10 người): hướng 26% -> 71% chỉ
+# đúng, hình dạng giữ 98%; kết quả gần như không đổi với ngưỡng 4..8.
+ORIENTATION_FIRST_STRENGTH = 4.0
+
+
+def primary_component_results(detection):
+    """Kết luận đúng/sai khi classifier ĐÃ xác nhận lượt thử là sai.
+
+    Mẫu chuẩn hiện còn báo nhầm nhiều (thường đánh dấu sai cả 2-3 thành phần dù
+    người học chỉ sai một). Vì vậy chỉ tính SAI một thành phần chính:
+    - hướng lệch rõ (strength >= ORIENTATION_FIRST_STRENGTH) -> hướng;
+    - không thì thành phần có strength lớn nhất (hoà thì điểm thấp hơn).
+    Không dùng điểm thành phần để so: điểm là trung bình trên số đặc trưng của nhóm
+    (hình dạng 40, hướng 4, vị trí 2), nên một đặc trưng lệch nhẹ ở nhóm nhỏ làm điểm
+    tụt mạnh hơn một ngón gập sai hẳn ở nhóm hình dạng. Thành phần khác:
+    - không có đặc trưng lệch -> ĐÚNG (như component_results_from_detection);
+    - có lệch nhưng không phải nặng nhất -> "bỏ qua": không đưa vào kết quả, nên
+      không cập nhật lịch sử, không tăng cấp, không sinh feedback.
+
+    Trả về (results, suppressed). results rỗng khi không có thành phần nào lệch
+    (bên gọi tự quyết định mặc định, ví dụ hình dạng tay).
+    """
+    if not detection or detection.get("errors"):
+        return {}, []
+    flagged, results = [], {}
+    for group, info in (detection.get("components") or {}).items():
+        component = GROUP_TO_COMPONENT.get(group)
+        if component is None or info is None or info.get("score") is None:
+            continue
+        if info.get("deviations"):
+            strength = _strength(info)
+            first = component == "O" and strength >= ORIENTATION_FIRST_STRENGTH
+            flagged.append((not first, -strength, info["score"], component))
+        else:
+            results[component] = True
+    if not flagged:
+        return {}, []
+    flagged.sort()
+    results[flagged[0][-1]] = False
+    return results, [item[-1] for item in flagged[1:]]
+
+
 def error_infos_from_detection(detection):
     """{"H": components["handshape"], ...} để truyền vào generate_feedback."""
     infos = {}

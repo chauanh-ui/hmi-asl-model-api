@@ -30,6 +30,7 @@ FIXTURE = json.loads(
     (ROOT / "features/testing/fixtures/A_example.json").read_text(encoding="utf-8")
 )
 INDEX_PIP = 2  # vị trí index_pip_angle trong vector 46 đặc trưng
+ORIENT = 40  # đặc trưng hướng đầu tiên (40..43)
 
 
 def fixture_features():
@@ -62,8 +63,11 @@ class FeedbackApiTests(unittest.TestCase):
         std = np.full_like(x, 0.05)
         b_mean = x.copy()
         b_mean[INDEX_PIP] += 0.3  # 0.3 * 180 = 54°
+        # D: hình dạng lệch nặng (z=6) + hướng lệch nhẹ (z=3) -> chỉ tính sai hình dạng.
+        d_mean = b_mean.copy()
+        d_mean[ORIENT] += 0.15
         path = Path(cls.tmp.name) / "templates.npz"
-        save_templates(path, {"A": (x, std), "B": (b_mean, std)})
+        save_templates(path, {"A": (x, std), "B": (b_mean, std), "D": (d_mean, std)})
         cls.old_env = os.environ.get("AI_ERROR_TEMPLATE_DATA")
         os.environ["AI_ERROR_TEMPLATE_DATA"] = str(path)
         cls.client_cm = TestClient(app)
@@ -136,6 +140,17 @@ class FeedbackApiTests(unittest.TestCase):
         err = body["errors"][0]
         self.assertEqual(err["type"], "handshape")
         self.assertIn(err["severity"], ("low", "medium", "high"))
+
+    def test_only_most_deviant_component_counts_as_wrong(self):
+        body = self.post("D")
+        self.assertEqual(body["diagnosis_source"], "feature_templates")
+        self.assertEqual(body["results"]["H"], "wrong")
+        self.assertNotIn("O", body["results"])
+        self.assertEqual(body["suppressed_components"], ["O"])
+        self.assertEqual([fb["component"] for fb in body["feedbacks"]], ["H"])
+        self.assertEqual([e["type"] for e in body["errors"]], ["handshape"])
+        self.assertNotIn("O", body["history"])  # hướng không bị tăng cấp
+        self.assertEqual(body["feedback_version"], "feedback-l1-v3")
 
     def test_wrong_attempt_without_template_uses_classifier(self):
         body = self.post("C")

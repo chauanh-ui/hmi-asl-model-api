@@ -998,6 +998,20 @@
             "type": "object",
             "title": "Results"
           },
+          "suppressed_components": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "H",
+                "L",
+                "O",
+                "M"
+              ]
+            },
+            "type": "array",
+            "title": "Suppressed Components",
+            "description": "Th\u00e0nh ph\u1ea7n m\u1eabu chu\u1ea9n c\u0169ng th\u1ea5y l\u1ec7ch nh\u01b0ng KH\u00d4NG t\u00ednh l\u00e0 sai, v\u00ec ch\u1ec9 th\u00e0nh ph\u1ea7n l\u1ec7ch n\u1eb7ng nh\u1ea5t \u0111\u01b0\u1ee3c t\u00ednh (m\u1eabu chu\u1ea9n c\u00f2n b\u00e1o nh\u1ea7m). Kh\u00f4ng c\u1eadp nh\u1eadt l\u1ecbch s\u1eed, kh\u00f4ng sinh feedback; ch\u1ec9 \u0111\u1ec3 log/ph\u00e2n t\u00edch."
+          },
           "feedbacks": {
             "items": {
               "$ref": "#/components/schemas/FeedbackItem"
@@ -1060,7 +1074,7 @@
           "feedback_version": {
             "type": "string",
             "title": "Feedback Version",
-            "default": "feedback-l1-v2"
+            "default": "feedback-l1-v3"
           }
         },
         "type": "object",

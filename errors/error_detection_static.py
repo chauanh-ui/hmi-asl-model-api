@@ -133,6 +133,9 @@ def detect_errors(
         result["components"][g] = {
             "score": round(float(_score(zg)), 1),
             "deviations": component_deviations,
+            # Trung bình |z| của 2 đặc trưng lệch nhất: so được giữa các nhóm có số
+            # đặc trưng khác nhau (điểm score thì không). Dùng để chọn thành phần sai chính.
+            "strength": round(float(np.sort(np.abs(zg))[-2:].mean()), 2),
         }
 
     w = np.array([WEIGHTS[g] for g in use])

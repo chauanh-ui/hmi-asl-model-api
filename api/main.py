@@ -21,13 +21,13 @@ from errors.error_detection_static import (
 from features import feature_extraction as fe
 from feedback.feedback_generation import (
     COMPONENT_TO_GROUP,
-    component_results_from_detection,
+    primary_component_results,
     error_infos_from_detection,
 )
 from feedback.feedback_manager import evaluate_attempt
 from feedback.history_summary import summarize_history
 
-FEEDBACK_VERSION = "feedback-l1-v2"
+FEEDBACK_VERSION = "feedback-l1-v3"
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
@@ -644,6 +644,14 @@ class FeedbackResponse(BaseModel):
         )
     )
     results: dict[str, Literal["correct", "wrong"]]
+    suppressed_components: list[Literal["H", "L", "O", "M"]] = Field(
+        default_factory=list,
+        description=(
+            "Thành phần mẫu chuẩn cũng thấy lệch nhưng KHÔNG tính là sai, vì chỉ thành phần "
+            "lệch nặng nhất được tính (mẫu chuẩn còn báo nhầm). Không cập nhật lịch sử, "
+            "không sinh feedback; chỉ để log/phân tích."
+        ),
+    )
     feedbacks: list[FeedbackItem]
     feedback_level: int | None = Field(
         default=None, description="Cấp của feedback ưu tiên; gửi BE làm client_feedback_level"
@@ -732,13 +740,16 @@ def feedback(payload: FeedbackRequest):
                 # vẫn trả feedback dựa trên classifier thay vì làm hỏng lượt chấm.
                 detection = None
 
+    suppressed = []
     if recog.matches_target:
         # Classifier xác nhận đúng chữ: coi mọi thành phần là đúng, bỏ qua các
         # sai lệch đặc trưng (detection hiện còn báo nhầm nhiều).
         component_results = {c: True for c in components}
         source = "feature_templates" if detection else "classifier_only"
     else:
-        derived = component_results_from_detection(detection) if detection else {}
+        # Classifier xác nhận sai: mẫu chuẩn chỉ dùng để chọn MỘT thành phần sai
+        # nặng nhất; các thành phần lệch khác bị bỏ qua (xem primary_component_results).
+        derived, suppressed = primary_component_results(detection)
         if derived and not all(derived.values()):
             component_results, source = derived, "feature_templates"
         else:
@@ -750,7 +761,7 @@ def feedback(payload: FeedbackRequest):
                 and (recog.motion_details or {}).get("shape_gate_passed", {}).get(target)
             )
             component_results = {"M": False} if shape_ok else {"H": False}
-            source = "classifier_only"
+            source, suppressed = "classifier_only", []
 
     out = evaluate_attempt(
         history,
@@ -781,6 +792,7 @@ def feedback(payload: FeedbackRequest):
         is_correct=bool(recog.matches_target),
         diagnosis_source=source,
         results=out["results"],
+        suppressed_components=suppressed,
         feedbacks=feedbacks,
         feedback_level=feedbacks[0].level if feedbacks else None,
         errors=errors,
