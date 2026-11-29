@@ -325,6 +325,34 @@ class FeedbackApiTests(unittest.TestCase):
         finally:
             os.environ["AI_SKELETON_DATA"] = saved
 
+    # ---- log JSONL (AI_FEEDBACK_LOG) ----
+    def test_feedback_log_writes_jsonl_per_request(self):
+        log = Path(self.tmp.name) / "log.jsonl"
+        saved = os.environ.get("AI_FEEDBACK_LOG")
+        os.environ["AI_FEEDBACK_LOG"] = str(log)
+        try:
+            body = self.post("b")
+            self.post("HELLO")  # not_evaluated cũng được ghi
+        finally:
+            if saved is None:
+                os.environ.pop("AI_FEEDBACK_LOG", None)
+            else:
+                os.environ["AI_FEEDBACK_LOG"] = saved
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 2)
+        first = json.loads(lines[0])
+        self.assertEqual(first["target"], "B")
+        self.assertEqual(first["mode"], body["mode"])
+        self.assertEqual(first["status"], "has_errors")
+        self.assertEqual(first["recognition"]["predicted_label"], "A")
+        self.assertEqual(len(first["median_landmarks"]), 21)
+        self.assertTrue(first["feedbacks"][0]["hint"])
+        self.assertIn("history", first)
+        self.assertTrue(first["detection_trimmed"]["handshape"]["n_deviations"] >= 1)
+        second = json.loads(lines[1])
+        self.assertEqual(second["status"], "not_evaluated")
+        self.assertEqual(second["reason"], "unsupported_target")
+
     def test_not_evaluated_cases_keep_history(self):
         history = self.post("B")["history"]
         for target, extra, reason in (

@@ -1,6 +1,7 @@
 """FastAPI boundary for versioned static ASL recognition model adapters."""
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from functools import lru_cache
 import os
 import threading
@@ -29,6 +30,7 @@ from feedback.feedback_generation import (
     similar_sign,
 )
 from feedback.feedback_manager import evaluate_attempt
+from feedback.feedback_log import log_feedback
 from feedback.history_summary import summarize_history
 from errors.pair_features import pair_features
 
@@ -838,6 +840,59 @@ def _severity(component, info):
 # Ai gọi: FE (phương án B) gọi thay cho /predict/attempt, giữ history theo
 # (người học, ký hiệu, phiên), rồi gửi errors + feedback_level sang BE /attempts.
 # AI Server không lưu trạng thái giữa các request.
+def _feedback_log_record(payload: FeedbackRequest, out: FeedbackResponse):
+    """Một dòng JSONL (AI_FEEDBACK_LOG): landmark + kết quả để phân tích offline.
+
+    landmark đã về cùng chiều tay với mẫu chuẩn (tay trái được lật x); detection
+    được rút gọn (score/strength/số lệch + angle_3d) vì landmark giữ đủ để tính lại."""
+    frames = [f for f in _template_hand_frames(payload) if f is not None]
+    detection_trimmed = {}
+    for group, comp in ((out.detection or {}).get("components") or {}).items():
+        trimmed = {
+            "score": comp.get("score"),
+            "strength": comp.get("strength"),
+            "n_deviations": len(comp.get("deviations") or []),
+        }
+        if comp.get("angle_3d") is not None:
+            trimmed["angle_3d"] = {
+                "accepted": comp["angle_3d"].get("accepted"),
+                "excess": comp["angle_3d"].get("excess"),
+            }
+        detection_trimmed[group] = trimmed
+    return {
+        "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "request_id": out.request_id,
+        "client_attempt_id": out.client_attempt_id,
+        "target": out.target_label,
+        "mode": out.mode,
+        "feedback_version": out.feedback_version,
+        "n_frames": len(payload.frames),
+        "n_frames_with_hand": len(frames),
+        "handedness": payload.frames[0].handedness if payload.frames else None,
+        "median_landmarks": np.median(np.stack(frames), 0).tolist() if frames else None,
+        "recognition": {
+            "status": out.recognition.status,
+            "predicted_label": out.recognition.predicted_label,
+            "model_confidence": out.recognition.model_confidence,
+            "stability": out.recognition.stability,
+        },
+        "status": out.status,
+        "reason": out.reason,
+        "is_correct": out.is_correct,
+        "diagnosis_source": out.diagnosis_source,
+        "results": out.results,
+        "suppressed_components": out.suppressed_components,
+        "feedback_level": out.feedback_level,
+        "feedbacks": [
+            {k: getattr(fb, k) for k in ("component", "level", "hint_source", "hint")}
+            for fb in out.feedbacks
+        ],
+        "errors": [e.model_dump() for e in out.errors],
+        "history": out.history,
+        "detection_trimmed": detection_trimmed,
+    }
+
+
 @app.post("/api/v1/ai/feedback", response_model=FeedbackResponse)
 def feedback(payload: FeedbackRequest):
     engine = app.state.engine
@@ -875,12 +930,14 @@ def feedback(payload: FeedbackRequest):
 
     # Lượt không chấm được: không tính đúng/sai, không đổi lịch sử (báo cáo 4.2.3).
     if recog.status != "recognized" and not motion_only_wrong:
-        return FeedbackResponse(
+        out = FeedbackResponse(
             **base, status="not_evaluated", reason=recog.status, is_correct=None,
             diagnosis_source="none", results={}, feedbacks=[], feedback_level=None,
             errors=[], needs_review=[], history=history,
             history_summary=summarize_history(history),
         )
+        log_feedback(_feedback_log_record(payload, out))
+        return out
 
     dynamic = target in {"J", "Z"}
     components = ("H", "M") if dynamic else ("H", "O", "L")
@@ -975,7 +1032,7 @@ def feedback(payload: FeedbackRequest):
         )
         for fb in feedbacks
     ]
-    return FeedbackResponse(
+    out_response = FeedbackResponse(
         **base,
         status=out["status"],
         reason=None,
@@ -993,6 +1050,8 @@ def feedback(payload: FeedbackRequest):
         similar_sign=looks_like,
         descriptors=_descriptors(payload, target, dynamic, angle_3d),
     )
+    log_feedback(_feedback_log_record(payload, out_response))
+    return out_response
 
 
 # riêng cho J/Z

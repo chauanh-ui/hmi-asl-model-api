@@ -369,6 +369,18 @@ thì `visual` = `null`.
 
 Kiểm tra: `python -m unittest api.testing.test_feedback_api`.
 
+### Log lượt chấm (tùy chọn, cho số liệu người thật)
+
+Đặt `AI_FEEDBACK_LOG=<đường dẫn file>` thì mỗi lượt `/feedback` ghi một dòng JSONL
+(`feedback/feedback_log.py`); không đặt thì không ghi gì, lỗi ghi không bao giờ làm API lỗi.
+Một dòng gồm: `ts`, `request_id`, `client_attempt_id`, `target`, `mode`, `feedback_version`,
+`n_frames`, `n_frames_with_hand`, `handedness`, `median_landmarks` (21×3, đã về cùng chiều tay
+với mẫu chuẩn; null khi không frame nào có tay), `recognition` {status, predicted_label,
+model_confidence, stability}, `status`, `reason`, `is_correct`, `diagnosis_source`, `results`,
+`suppressed_components`, `feedback_level`, `feedbacks` [{component, level, hint_source, hint}],
+`errors`, `history`, `detection_trimmed` (score/strength/số lệch từng thành phần + angle_3d).
+`detection`/`descriptors` đầy đủ không ghi (tính lại được từ landmark).
+
 ## Giới hạn hiện tại
 
 - Cấp tăng sau **3** lần sai liên tiếp cùng thành phần, giảm sau 2 lần đúng (theo
