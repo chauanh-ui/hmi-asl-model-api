@@ -17,3 +17,6 @@ reports/
 
 # Dữ liệu sinh ra khi tạo mẫu chuẩn
 data/*.features.npz
+
+# Dữ liệu tay người tham gia (không đưa lên git)
+data/collected/

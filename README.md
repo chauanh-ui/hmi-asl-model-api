@@ -146,6 +146,13 @@ python -m scripts.build_error_templates --data <thư mục asl_alphabet_train> -
 Dataset: [ASL Alphabet (Kaggle, grassknoted)](https://www.kaggle.com/datasets/grassknoted/asl-alphabet).
 Script này cần thêm `mediapipe` (chỉ dùng để chạy script, server không cần).
 
+## Thu dữ liệu tay người thật
+
+Trang [Signora Collector](https://tree115.github.io/signora-collector/) ([collector/](collector/)) cho người
+không chuyên tự thu landmark 26 chữ cái (gồm J, Z có video hướng dẫn): nhìn hình, làm theo, trang tự chụp và tự gửi về Google Drive.
+Đọc và chạy model trên dữ liệu thu được bằng `python -m scripts.collector_data <thư mục> --predict`.
+Xem [collector/README.md](collector/README.md).
+
 ## Tài liệu bàn giao
 
 - [HANDOFF_BE.md](HANDOFF_BE.md): nối BE, input và output của nhận diện chữ cái
