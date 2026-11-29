@@ -425,5 +425,33 @@ class Orientation3DRuleTests(unittest.TestCase):
         self.assertIsNone(similar_sign("A", None, None))
 
 
+class PairFocusTests(unittest.TestCase):
+    """Ý tưởng nhánh Tuyen: với cặp dễ nhầm, chỉ nhắc chỗ hai chữ khác nhau."""
+
+    def test_pair_features_symmetric_and_need_two(self):
+        from errors.pair_features import pair_features
+        self.assertEqual(pair_features("a", "s"), pair_features("S", "A"))
+        self.assertIn("thumb_pinky_distance", pair_features("A", "S"))
+        self.assertEqual(pair_features("E", "S"), frozenset())  # chỉ 1 đặc trưng
+        self.assertEqual(pair_features("M", "N"), frozenset())  # không có đặc trưng hình dạng
+        self.assertEqual(pair_features("A", None), frozenset())
+
+    def test_focus_keeps_only_pair_features(self):
+        devs = [
+            dev("index_pip_angle", -60.0, "degree", "index", z=-20.0),
+            dev("thumb_pinky_distance", 0.5, "palm_ratio", "thumb_pinky", z=5.6),
+        ]
+        info = {"score": 20.0, "deviations": devs}
+        self.assertEqual(generate_feedback("H", 1, info, target="S")["hint"], "Hãy duỗi thẳng ngón trỏ.")
+        focused = generate_feedback("H", 1, {**info, "focus_features": ["thumb_pinky_distance"]}, target="S")
+        self.assertEqual(focused["hint"], "Hãy đưa đầu ngón cái và đầu ngón út lại gần nhau hơn.")
+        self.assertEqual(focused["highlight_landmarks"], [1, 2, 3, 4, 17, 18, 19, 20])
+
+    def test_focus_without_matching_deviation_falls_back(self):
+        devs = [dev("index_pip_angle", -60.0, "degree", "index", z=-20.0)]
+        info = {"score": 20.0, "deviations": devs, "focus_features": ["thumb_pinky_distance"]}
+        self.assertEqual(generate_feedback("H", 1, info, target="S")["hint"], "Hãy duỗi ngón trỏ thẳng hơn.")
+
+
 if __name__ == "__main__":
     unittest.main()

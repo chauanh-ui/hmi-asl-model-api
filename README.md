@@ -126,7 +126,7 @@ ngưỡng (tối thiểu 20°) thì sai. Tay trái được lật về cùng chi
 api/            FastAPI: schema, endpoint, test API
 ai/             Adapter ONNX chữ cái, luật quỹ đạo J/Z, model từ GestureSign
 features/       Trích 46 đặc trưng ngữ âm từ landmark; descriptors.py: mô tả dễ đọc 4 thành phần
-errors/         So sánh với mẫu chuẩn (z-score), hướng 3D theo góc (orientation3d.py), tạo mẫu chuẩn
+errors/         So sánh với mẫu chuẩn (z-score), hướng 3D theo góc (orientation3d.py), cặp chữ dễ nhầm (pair_features.py)
 feedback/       Sinh Feedback cấp 1, cập nhật lịch sử và chọn cấp
 models/         ONNX chữ cái, GestureSign (kèm manifest, checksum, license)
 data/           error_templates.npz: mẫu chuẩn 24 chữ tĩnh; orientation3d_templates.npz: mẫu hướng 3D

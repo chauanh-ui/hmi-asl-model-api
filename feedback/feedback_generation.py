@@ -427,7 +427,13 @@ def build_hint_details(component, error_info=None, target=None):
     """Trả về (hint, source, fingers). fingers: các ngón được nhắc (chỉ với H)."""
     deviations = (error_info or {}).get("deviations") or []
     if component == "H":
-        aggregated = aggregate_handshape(deviations)
+        aggregated = None
+        focus = set((error_info or {}).get("focus_features") or ())
+        if focus:
+            # Người học đang làm chữ kia của một cặp dễ nhầm: chỉ nhắc chỗ hai chữ khác nhau
+            # (errors/pair_features.py), các lệch khác thường là hệ quả hoặc nhiễu.
+            aggregated = aggregate_handshape([d for d in deviations if d.get("feature") in focus])
+        aggregated = aggregated or aggregate_handshape(deviations)
         if aggregated:
             return aggregated[0], "deviation", aggregated[1]
     elif component == "O" and orientation3d_hint((error_info or {}).get("angle_3d")):

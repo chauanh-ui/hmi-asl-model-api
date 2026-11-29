@@ -130,8 +130,9 @@ mẫu từng từ); từ V2 chỉ biết đúng/sai.
 - Mẫu chuẩn bị lật ngược tay phải: chữ A làm đúng bằng tay phải bị điểm hướng 46,7 thay vì 86,6.
 - `/predict/landmarks` bắt buộc `handedness` (thiếu → 422); bỏ vị trí (44 đặc trưng) làm hỏng test.
 - Commit kèm 26.000 ảnh dataset, ảnh debug, file 7,8 MB.
-- Đáng giữ: ngưỡng theo MAD từng người; danh sách đặc trưng phân biệt từng cặp chữ (A/S…) để viết
-  câu nhắc cho cặp dễ nhầm.
+- Đã lấy vào `chi/feedback-primary`: đặc trưng phân biệt từng cặp chữ (câu nhắc cho cặp dễ nhầm
+  ổn định hơn), điểm từng ngón. Đã thử ngưỡng MAD: tệ hơn (báo lệch khi làm đúng 61% → 87,5%), không
+  dùng. Số liệu: HANDOFF_FEEDBACK.md, mục "Lấy ý tưởng từ nhánh Tuyen".
 
 ## 7. Nếu dùng Claude Code để làm tiếp
 

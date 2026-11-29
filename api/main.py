@@ -29,6 +29,7 @@ from feedback.feedback_generation import (
 )
 from feedback.feedback_manager import evaluate_attempt
 from feedback.history_summary import summarize_history
+from errors.pair_features import pair_features
 
 FEEDBACK_VERSION = "feedback-l1-v5"
 import numpy as np
@@ -899,6 +900,18 @@ def feedback(payload: FeedbackRequest):
             component_results = {"M": False} if shape_ok else {"H": False}
             source, suppressed = "classifier_only", []
 
+    looks_like = (
+        None if recog.matches_target
+        else similar_sign(
+            target,
+            recog.predicted_label,
+            # J/Z: nhãn chỉ có khi luật quỹ đạo + hình tay cùng khớp, không có độ tin cậy số.
+            1.0 if dynamic and recog.model_confidence is None else recog.model_confidence,
+        )
+    )
+    focus = pair_features(target, looks_like["label"]) if looks_like else frozenset()
+    if focus and detection and not detection.get("errors"):
+        detection["components"]["handshape"]["focus_features"] = sorted(focus)
     feedback_detection = detection if source == "feature_templates" else None
     if dynamic:
         # J/Z: số đo quỹ đạo để gợi ý chuyển động cụ thể (movement_hint).
@@ -917,15 +930,6 @@ def feedback(payload: FeedbackRequest):
         component_results=component_results,
     )
     infos = error_infos_from_detection(detection) if source == "feature_templates" else {}
-    looks_like = (
-        None if recog.matches_target
-        else similar_sign(
-            target,
-            recog.predicted_label,
-            # J/Z: nhãn chỉ có khi luật quỹ đạo + hình tay cùng khớp, không có độ tin cậy số.
-            1.0 if dynamic and recog.model_confidence is None else recog.model_confidence,
-        )
-    )
     if looks_like and out["feedbacks"]:
         # Đặt "Tay bạn đang giống chữ X." trước cách sửa của feedback ưu tiên.
         first = out["feedbacks"][0]

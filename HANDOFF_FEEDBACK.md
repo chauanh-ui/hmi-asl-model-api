@@ -134,6 +134,14 @@ thái chuẩn của chữ cái ASL; độ chính xác cân bằng: cái 96,5%, t
 Chưa làm: vị trí so với đầu/ngực (cần FE gửi landmark thân người), ngưỡng "10 cm" (landmark không có
 đơn vị thật), DTW cho ký hiệu động (cần chuỗi mẫu của từng từ).
 
+### Lấy ý tưởng từ nhánh `Tuyen` (29/11, vẫn `feedback-l1-v5`)
+
+| Ý tưởng | Kết quả | Dùng? |
+| --- | --- | --- |
+| Đặc trưng phân biệt từng cặp chữ (`errors/pair_features.py`, chỉ phần hình dạng, cặp có ≥ 2 đặc trưng) | Khi classifier thấy người học làm chữ kia của cặp, hint chỉ gom các đặc trưng này (`components.handshape.focus_features`). Câu ổn định hơn trên ASL-HG (40 tay/cặp): S→A 6/40 → 40/40 "đưa ngón cái ra xa ngón út"; U→V 24 → 40/40; V→U 29 → 40/40; E→A 20 → 30/40; C→O 12 → 37/40. Cặp 1 đặc trưng (E/S, S/T) kém hơn nên không dùng | Có |
+| Điểm từng ngón (`components.handshape.fingers`: `score`, `max_abs_z`) | Thêm vào detection, chỉ để hiển thị/log | Có |
+| Ngưỡng theo MAD thay độ lệch chuẩn (`multisigner_templates --spread mad`) | LOSO 10 người: làm đúng bị báo lệch 61% → **87,5%**; chỉ đúng lỗi hình dạng 97,6% → 92,2%; hướng 71% như cũ. MAD hẹp hơn với đặc trưng đuôi dài nên báo lệch nhiều hơn | **Không** (giữ `std`) |
+
 ### Gợi ý theo ngón và điểm cần tô (từ `feedback-l1-v4`)
 
 Tay sai thường lệch nhiều đặc trưng cùng lúc (tay chữ A khi mẫu là B: 32 đặc trưng ở cả 4 ngón).

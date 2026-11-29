@@ -65,6 +65,25 @@ def _score(z):
     return 100 * (1 - min(rmse, 4) / 4)
 
 
+FINGERS = ("thumb", "index", "middle", "ring", "pinky")
+
+
+def _finger_scores(z):
+    """{ngón: {"score": 0-100, "max_abs_z": ...}} trên các đặc trưng hình dạng liên quan ngón đó."""
+    out = {}
+    for finger in FINGERS:
+        idx = [
+            i for i, meta in HANDSHAPE_FEATURES.items()
+            if finger in (meta.get("finger") or "").split("_")
+        ]
+        zf = z[idx]
+        out[finger] = {
+            "score": round(float(_score(zf)), 1),
+            "max_abs_z": round(float(np.abs(zf).max()), 2),
+        }
+    return out
+
+
 def detect_errors(
     x,
     target,
@@ -139,6 +158,9 @@ def detect_errors(
             # đặc trưng khác nhau (điểm score thì không). Dùng để chọn thành phần sai chính.
             "strength": round(float(np.sort(np.abs(zg))[-2:].mean()), 2),
         }
+        if g == "handshape":
+            # Điểm từng ngón (ý tưởng nhánh Tuyen): đặc trưng giữa hai ngón tính cho cả hai.
+            result["components"][g]["fingers"] = _finger_scores(z)
 
     w = np.array([WEIGHTS[g] for g in use])
     s = np.array([result["components"][g]["score"] for g in use])

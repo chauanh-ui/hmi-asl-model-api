@@ -68,5 +68,14 @@ class ErrorDetectionTests(unittest.TestCase):
         self.assertEqual(len(two), 2)
 
 
+    def test_finger_scores(self):
+        x = self.base.copy()
+        x[2] += 0.08  # index_pip_angle z = 10
+        fingers = main(x, "A", self.templates)["components"]["handshape"]["fingers"]
+        self.assertEqual(set(fingers), {"thumb", "index", "middle", "ring", "pinky"})
+        self.assertAlmostEqual(fingers["index"]["max_abs_z"], 10.0, places=1)
+        self.assertEqual(min(fingers, key=lambda f: fingers[f]["score"]), "index")
+
+
 if __name__ == "__main__":
     unittest.main()

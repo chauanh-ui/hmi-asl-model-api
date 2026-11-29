@@ -145,23 +145,38 @@ def concat(parts, mask_key=None):
 
 
 # ---------------------------------------------------------------- templates
-def signer_weighted(X, y, s, min_per_signer=5):
-    """{chữ: (mean, std)} trọng số đều theo người."""
+# "std": trung bình + độ lệch chuẩn. "mad": trung vị + MAD x 1.4826 (ý tưởng nhánh Tuyen), ít bị
+# ảnh làm sai lẫn trong dữ liệu kéo lệch hơn. Đặt bằng --spread.
+SPREAD = "std"
+MAD_TO_STD = 1.4826
+
+
+def _center_spread(rows, how):
+    if how == "mad":
+        center = np.median(rows, 0)
+        return center, MAD_TO_STD * np.median(np.abs(rows - center), 0)
+    return rows.mean(0), rows.std(0)
+
+
+def signer_weighted(X, y, s, min_per_signer=5, spread=None):
+    """{chữ: (tâm, độ phân tán)} trọng số đều theo người."""
+    how = spread or SPREAD
     floor = STD_MIN
     out = {}
     for c in np.unique(y):
-        means, vars_ = [], []
+        centers, spreads = [], []
         for sig in np.unique(s[y == c]):
             Xs = X[(y == c) & (s == sig)]
             Xs = Xs[np.isfinite(Xs).all(1)]
             if len(Xs) < min_per_signer:
                 continue
-            means.append(Xs.mean(0)); vars_.append(Xs.var(0))
-        if not means:
+            center, within = _center_spread(Xs, how)
+            centers.append(center); spreads.append(within)
+        if not centers:
             continue
-        means, vars_ = np.array(means), np.array(vars_)
-        mean = means.mean(0)
-        std = np.sqrt(vars_.mean(0) + means.var(0))
+        centers, spreads = np.array(centers), np.array(spreads)
+        mean, between = _center_spread(centers, how)
+        std = np.sqrt((spreads ** 2).mean(0) + between ** 2)
         out[str(c)] = (mean, np.maximum(std, floor))
     return out
 
@@ -423,6 +438,7 @@ def main(argv=None):
             p.add_argument("--out", required=True)
         else:
             p.add_argument("--baseline"); p.add_argument("--holdout-prefix", default="aslhg:"); p.add_argument("--report")
+        p.add_argument("--spread", choices=("std", "mad"), default="std")
     r = sub.add_parser("render"); r.add_argument("--input", required=True); r.add_argument("--out-dir", required=True)
     r.add_argument("--letters", nargs="*")
     for name in ("orient3d-build", "orient3d-evaluate"):
@@ -431,6 +447,8 @@ def main(argv=None):
         if name == "orient3d-build":
             p.add_argument("--out", required=True)
     args = ap.parse_args(argv)
+    global SPREAD
+    SPREAD = getattr(args, "spread", SPREAD)
     {"extract": cmd_extract, "build": cmd_build, "evaluate": cmd_evaluate, "render": cmd_render,
      "orient3d-build": cmd_orient3d_build, "orient3d-evaluate": cmd_orient3d_evaluate}[args.cmd](args)
 
