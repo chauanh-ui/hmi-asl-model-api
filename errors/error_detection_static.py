@@ -15,6 +15,7 @@ GROUPS = {
 FEATURE_COUNT = 44
 IDX = np.arange(FEATURE_COUNT)
 PAIR_CONFUSION_SCORE_CAP = 40.0
+HANDSHAPE_SCORE_CAP_OFFSET = 15.0
 
 # Trọng số khi gộp điểm tổng; movement chưa được tính.
 WEIGHTS = {"handshape": 0.5, "orientation": 0.2}  # , "location": 0.15
@@ -190,6 +191,18 @@ def _score(z):
     return 100 * (1 - min(rmse, 4) / 4)
 
 
+def _combined_score(use, components):
+    weights = np.array([WEIGHTS[group] for group in use])
+    scores = np.array(
+        [components[group]["score"] for group in use], dtype=float
+    )
+    score = float((weights * scores).sum() / weights.sum())
+    if "handshape" in use:
+        handshape_score = components["handshape"]["score"]
+        score = min(score, handshape_score + HANDSHAPE_SCORE_CAP_OFFSET)
+    return round(score, 1)
+
+
 def _detect_threshold_errors(x, target, mean, thresholds, use, names):
     """Detect signed deviations when the template uses per-feature tolerances."""
     z = (x - mean) / thresholds
@@ -250,11 +263,7 @@ def _detect_threshold_errors(x, target, mean, thresholds, use, names):
             }
         result["components"][group] = component
 
-    weights = np.array([WEIGHTS[group] for group in use])
-    scores = np.array(
-        [result["components"][group]["score"] for group in use], dtype=float
-    )
-    result["score"] = round(float((weights * scores).sum() / weights.sum()), 1)
+    result["score"] = _combined_score(use, result["components"])
     result["target_label"] = target
     return result
 
@@ -343,9 +352,7 @@ def detect_errors(
             "deviations": component_deviations,
         }
 
-    w = np.array([WEIGHTS[g] for g in use])
-    s = np.array([result["components"][g]["score"] for g in use])
-    result["score"] = round(float((w * s).sum() / w.sum()), 1)
+    result["score"] = _combined_score(use, result["components"])
     return result
 
 

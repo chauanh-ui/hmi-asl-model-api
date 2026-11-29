@@ -40,7 +40,7 @@ from testing.extract_landmark import canonicalize_handedness
 
 REQUEST_PATH = ROOT / "integration" / "onnx_example_request.json"
 LANDMARK_DATASET_PATH = ROOT / "dataset" / "ASL_Hg_landmarks.npz"
-IMAGE_PATH = ROOT / "testing" / "image_asl" / "A1002.jpg"
+IMAGE_PATH = ROOT / "testing" / "image_asl" / "E1614.jpg"
 
 
 def _features_from_landmarks(landmarks, width, height, handedness):
@@ -491,6 +491,37 @@ class ErrorPipelineTests(unittest.TestCase):
         self.assertEqual(result["score"], 100.0)
         self.assertNotIn("target_label", result)
 
+    def test_handshape_caps_total_score_in_both_template_modes(self):
+        features = np.zeros(FEATURE_COUNT)
+        features[:40] = 0.24
+        reference = np.zeros(FEATURE_COUNT)
+        normalizer = np.full(FEATURE_COUNT, 0.1)
+
+        cases = (
+            ("thresholds", {"A": reference}, normalizer),
+            ("standard_deviation", {"A": (reference, normalizer)}, None),
+        )
+        for mode, templates, thresholds in cases:
+            with self.subTest(mode=mode):
+                result = detect_feature_errors(
+                    features,
+                    "A",
+                    templates,
+                    thresholds=thresholds,
+                )
+                self.assertEqual(result["components"]["handshape"]["score"], 40.0)
+                self.assertEqual(result["components"]["orientation"]["score"], 100.0)
+                self.assertEqual(result["score"], 55.0)
+
+        orientation_only = detect_feature_errors(
+            features,
+            "A",
+            {"A": reference},
+            use=("orientation",),
+            thresholds=normalizer,
+        )
+        self.assertEqual(orientation_only["score"], 100.0)
+
     def test_signed_deviation_is_preserved_and_grouped(self):
         features = np.zeros(FEATURE_COUNT)
         features[2] = 0.2
@@ -538,7 +569,7 @@ def main():
 
     if args.image:
         result = run_image_pipeline(
-            image_path=args.image, target="A", dataset_path=args.dataset
+            image_path=args.image, target="E", dataset_path=args.dataset
         )
     else:
         result = run_pipeline(args.request, args.dataset)
