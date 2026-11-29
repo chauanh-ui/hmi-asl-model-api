@@ -1,21 +1,16 @@
 # Bàn giao phần HCI Feedback (Chi → Châu Anh), 29/11/2026
 
-Từ nay **Châu Anh phụ trách toàn bộ phần feedback**: phía AI (phát hiện lỗi, sinh feedback, thích
-ứng cấp), phía FE (hiển thị), đánh giá với người thật và phần viết báo cáo về feedback.
-Chi không làm tiếp phần này.
+Từ nay **Châu Anh phụ trách phần HCI phát hiện lỗi và feedback**: phía AI (phát hiện lỗi, sinh
+feedback, thích ứng cấp), phía FE (hiển thị) và phần viết báo cáo về feedback.
+Đánh giá model trên người thật bằng dữ liệu Signora Collector **vẫn do Chi làm**, không thuộc bàn giao này.
 
 Đọc theo thứ tự: file này → [HANDOFF_FEEDBACK.md](HANDOFF_FEEDBACK.md) (API, quy tắc, số liệu) →
 [README.md](README.md) (cài đặt, cấu trúc thư mục).
 
-## 0. Chi cần làm trước khi nghỉ (mỗi việc vài phút, Claude không làm thay được)
+## 0. Chi cần làm (vài phút, Claude không làm thay được)
 
-- [ ] Thêm Châu Anh làm collaborator (quyền Write) cho `tree115/hmi-asl-model-api` và
-      `tree115/signora-collector` (GitHub → Settings → Collaborators).
-- [ ] Chia sẻ thư mục Google Drive **"Signora Collector data"** (dữ liệu người tham gia gửi về) cho
-      Châu Anh quyền Editor. Apps Script "Signora Collector" chạy bằng tài khoản Google của Chi: nếu Chi
-      xóa hoặc thu hồi thì trang thu dữ liệu ngừng gửi được. Hoặc chuyển: Châu Anh làm lại theo
-      `collector/apps-script/HUONG_DAN.md` (nhánh `chi/collector`) rồi thay `SUBMIT_URL` trong
-      `signora-collector/index.html`.
+- [ ] Thêm Châu Anh làm collaborator (quyền Write) cho `tree115/hmi-asl-model-api`
+      (GitHub → Settings → Collaborators).
 - [ ] Báo nhóm: phần feedback chuyển cho Châu Anh; nhánh `Tuyen` không merge (mục 6).
 
 ## 1. Hệ thống hiện tại (một lượt luyện chữ cái)
@@ -39,8 +34,6 @@ AI không lưu trạng thái; lịch sử do FE giữ và gửi lại mỗi lư�
 | Repo / nhánh | Nội dung |
 | --- | --- |
 | `tree115/hmi-asl-model-api` nhánh **`chi/feedback-primary`** | Bản mới nhất `feedback-l1-v5`, **chưa merge vào `main`** (main còn bản cũ `feedback-l1-v2`) |
-| `tree115/hmi-asl-model-api` nhánh `chi/collector` | Bản sao trang thu dữ liệu + `scripts/collector_data.py` (đọc file dữ liệu, chạy qua AI) |
-| `tree115/signora-collector` (GitHub Pages) | Trang thu dữ liệu: https://tree115.github.io/signora-collector/ |
 | `chauanh-ui/hmi-asl-app` nhánh `thuong` | FE (đã gọi `/api/v1/ai/feedback`) |
 | `HoaiiThuongg/hci_backend` `master` | BE (không cần sửa để dùng feedback) |
 
@@ -102,7 +95,8 @@ Số liệu đều đo trên ảnh chụp sẵn (ASL-HG...), **chưa đo trên n
    tay… hướng vào người". Nếu bị: đặt `AI_TEMPLATE_HANDEDNESS=Left`. Thử vài lần bằng tay trái.
 3. **Tô ngón sai** trên overlay `src/lib/vision.ts` bằng `feedbacks[0].highlight_landmarks`
    (cách vẽ trong HANDOFF_FEEDBACK.md). (Tùy chọn) hiện `descriptors` "Bạn: nắm tay · Mẫu: duỗi cả bốn ngón".
-4. **Thử có kế hoạch + ghi log** để có số liệu người thật cho báo cáo: thêm chế độ ghi log trên AI (bật
+4. **Thử feedback có kế hoạch + ghi log** (kiểm tra câu nhắc, khác với đánh giá model bằng Collector
+   của Chi): thêm chế độ ghi log trên AI (bật
    bằng biến môi trường, ghi landmark + kết quả ra JSONL) rồi cố ý làm sai theo bảng:
 
    | Luyện | Làm | Câu đúng phải nói |
@@ -123,8 +117,6 @@ Số liệu đều đo trên ảnh chụp sẵn (ASL-HG...), **chưa đo trên n
 7. **Merge** `chi/feedback-primary` vào `main` bằng PR khi đã thử xong mục 1–4.
 8. Lỗi nhỏ FE/BE: J/Z bị ghi là "từ"; gợi ý "dễ nhầm 4/1/9" (model không nhận chữ số); chữ "WLASL";
    chữ Q dùng nhầm video P (BE `app/seed.py` `MEDIA_BY_LABEL`); từ V2 chưa có video.
-9. Dữ liệu Collector (nếu có người gửi): tải các file `signora_*.json` từ Drive vào `data/collected/`
-   (không commit), chạy `python -m scripts.collector_data --predict` (nhánh `chi/collector`).
 
 Chưa làm được và lý do (ghi vào báo cáo phần giới hạn): vị trí so với đầu/ngực (màn chữ cái không có
 landmark thân người); ngưỡng "10 cm" (landmark không có đơn vị thật); DTW cho ký hiệu động (thiếu chuỗi
@@ -145,4 +137,4 @@ mẫu từng từ); từ V2 chỉ biết đúng/sai.
 
 Mở thư mục repo, bảo Claude đọc `BAN_GIAO.md` và `HANDOFF_FEEDBACK.md` trước. Quy ước nhóm đã dùng:
 không sửa thẳng code FE/BE của người khác trên `main`; làm trên nhánh riêng rồi PR (FE vào `thuong`,
-BE vào `master`); không commit dữ liệu người tham gia (`data/collected/`).
+BE vào `master`).
