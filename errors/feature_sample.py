@@ -1,0 +1,289 @@
+"""Prepare training samples and build time-varying error-detection templates."""
+
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from ai.gesturesign_features import landmarks as lm
+from ai.gesturesign_features.resample import interpolate
+from ai.gesturesign_features.sequence_preprocess import preprocess_sequence
+from errors.error_detection_dynamic import (
+    DURATION_STD_MIN,
+    FEATURE_COUNT,
+    MOVEMENT_GLOBAL_STD_MIN,
+    SCHEMA_VERSION,
+    STD_MIN,
+    _dtw_path,
+    _validate_template_arrays,
+)
+from errors.movement import N_MOVEMENT_FEATURES, get_movement_features
+from features import feature_extraction as fe
+
+
+def _hand_presence(frames, start):
+    return np.isfinite(frames[:, start : start + lm.N_HAND, :2]).any(axis=(1, 2))
+
+
+def _wrist_travel(frames, start):
+    wrist = frames[:, start + lm.HAND_WRIST, :2]
+    valid = np.isfinite(wrist).all(axis=1)
+    adjacent = valid[1:] & valid[:-1]
+    if not adjacent.any():
+        return 0.0
+    delta = np.diff(wrist, axis=0)[adjacent]
+    return float(np.linalg.norm(delta, axis=1).sum())
+
+
+def _select_signing_hand(frames):
+    starts = (lm.LEFT_HAND_START, lm.RIGHT_HAND_START)
+    presence = [_hand_presence(frames, start) for start in starts]
+    counts = [int(mask.sum()) for mask in presence]
+    if counts[0] != counts[1]:
+        selected = int(counts[1] > counts[0])
+    else:
+        travel = [_wrist_travel(frames, start) for start in starts]
+        selected = int(travel[1] > travel[0])
+    return starts[selected]
+
+
+def extract_dynamic_features(hand_data, pose):
+    """Return per-frame [T, FEATURE_COUNT] handshape/orientation/location/movement."""
+    features = fe.extract_hand_features(hand_data, pose)
+    if features.ndim != 2 or features.shape[1] != FEATURE_COUNT:
+        raise ValueError(
+            f"feature_extraction returned unexpected shape {features.shape}; "
+            f"expected [T, {FEATURE_COUNT}]"
+        )
+    return features
+
+
+def make_feature_sample(
+    frames,
+    fps,
+    label,
+    signer_id=None,
+    target_frames=32,
+    preprocess_options=None,
+):
+    """Prepare one raw [T, 543, 3] recording as a template-training sample."""
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError("label phải là chuỗi không rỗng")
+    options = dict(preprocess_options or {})
+    options["target_frames"] = target_frames
+    prepared = preprocess_sequence(frames, fps, **options)
+    if prepared.status != "ok":
+        raise ValueError("Không phát hiện đủ dữ liệu bàn tay để tạo sample")
+
+    hand_start = _select_signing_hand(prepared.frames)
+    hand_data = prepared.frames[:, hand_start : hand_start + lm.N_HAND, :]
+    pose = prepared.frames[:, lm.POSE_START : lm.POSE_START + lm.N_POSE, :]
+    per_frame = extract_dynamic_features(hand_data, pose)
+    if not np.isfinite(per_frame).all():
+        raise ValueError("Sample chứa feature NaN hoặc infinity sau tiền xử lý")
+    movement = get_movement_features(hand_data, pose)
+    if movement.shape != (N_MOVEMENT_FEATURES,) or not np.isfinite(movement).all():
+        raise ValueError("Không tính được feature movement tổng thể cho sample")
+
+    return {
+        "label": label.strip(),
+        "signer_id": str(signer_id) if signer_id is not None else "",
+        "features": per_frame,
+        "duration_seconds": float(prepared.duration_seconds),
+        "movement_features": movement,
+    }
+
+
+def _resample_features(features, target_frames):
+    if features.shape[0] == 1:
+        positions = np.zeros(target_frames, dtype=np.float64)
+    else:
+        positions = np.linspace(
+            0, features.shape[0] - 1, target_frames, dtype=np.float64
+        )
+    return interpolate(features.astype(np.float64), positions).astype(float)
+
+
+def _movement_from_sample(sample, features):
+    values = sample.get("movement_features")
+    if values is None:
+        transitions = features[1:, -3:] if len(features) > 1 else features[:, -3:]
+        valid = np.isfinite(transitions).all(axis=1)
+        if not valid.any():
+            return np.full(N_MOVEMENT_FEATURES, np.nan, dtype=float)
+        transitions = transitions[valid]
+        values = np.array(
+            [
+                transitions[:, 0].mean(),
+                transitions[:, 0].sum(),
+                transitions[:, 1].sum(),
+                transitions[:, 2].sum(),
+            ],
+            dtype=float,
+        )
+    values = np.asarray(values, dtype=float)
+    if values.shape != (N_MOVEMENT_FEATURES,) or not np.isfinite(values).all():
+        raise ValueError(
+            f"movement_features phải có {N_MOVEMENT_FEATURES} giá trị hữu hạn"
+        )
+    return values
+
+
+def _prepare_samples(samples, target_frames):
+    grouped = defaultdict(list)
+    for sample_index, sample in enumerate(samples):
+        if not isinstance(sample, dict):
+            raise ValueError(f"sample {sample_index} phải là dictionary")
+        label = sample.get("label")
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError(f"sample {sample_index} thiếu label hợp lệ")
+        features = np.asarray(sample.get("features"), dtype=float)
+        if (
+            features.ndim != 2
+            or features.shape[0] == 0
+            or features.shape[1] != FEATURE_COUNT
+        ):
+            raise ValueError(
+                f"features của sample {sample_index} phải có dạng (T, {FEATURE_COUNT})"
+            )
+        if not np.isfinite(features).all():
+            raise ValueError(f"features của sample {sample_index} chứa NaN/infinity")
+        duration = float(sample.get("duration_seconds", np.nan))
+        if not np.isfinite(duration) or duration < 0:
+            raise ValueError(
+                f"duration_seconds của sample {sample_index} phải hữu hạn và không âm"
+            )
+        resampled = _resample_features(features, target_frames)
+        movement = _movement_from_sample(sample, resampled)
+        grouped[label.strip()].append(
+            {
+                "features": resampled,
+                "duration": duration,
+                "movement": movement,
+                "signer_id": str(sample.get("signer_id", "")),
+            }
+        )
+    if not grouped:
+        raise ValueError("Cần ít nhất một feature sample để tạo template")
+    return grouped
+
+
+def _align_label_samples(samples):
+    sequences = [sample["features"] for sample in samples]
+    scale = np.maximum(np.std(np.stack(sequences), axis=(0, 1)), STD_MIN)
+    total_distances = np.zeros(len(sequences), dtype=float)
+    for i, sequence in enumerate(sequences):
+        for j in range(i):
+            _, distance = _dtw_path(sequence, sequences[j], scale)
+            total_distances[i] += distance
+            total_distances[j] += distance
+    reference_index = int(np.argmin(total_distances))
+    reference = sequences[reference_index]
+
+    aligned = []
+    for sequence in sequences:
+        path, _ = _dtw_path(sequence, reference, scale)
+        aligned_sequence = np.empty_like(reference)
+        for time_index in range(len(reference)):
+            sample_indices = [i for i, j in path if j == time_index]
+            if not sample_indices:
+                raise ValueError("DTW tạo ra bước template chưa được căn chỉnh")
+            aligned_sequence[time_index] = np.mean(sequence[sample_indices], axis=0)
+        aligned.append(aligned_sequence)
+    return np.stack(aligned), reference_index
+
+
+def build_dynamic_templates(samples, target_frames=32):
+    """Build per-label mean/std arrays shaped [labels, T, FEATURE_COUNT].
+
+    Each sample mapping contains ``label``, per-frame ``features``,
+    ``duration_seconds``, optional ``movement_features``, and optional
+    ``signer_id``. Samples are resampled to ``target_frames`` and DTW-aligned
+    within each label before temporal statistics are computed.
+    """
+    if not isinstance(target_frames, int) or target_frames < 1:
+        raise ValueError("target_frames must be a positive integer")
+    grouped = _prepare_samples(samples, target_frames)
+    labels = sorted(grouped)
+    means = []
+    stds = []
+    duration_means = []
+    duration_stds = []
+    movement_means = []
+    movement_stds = []
+    signer_counts = []
+    sample_counts = []
+
+    for label in labels:
+        label_samples = grouped[label]
+        aligned, _ = _align_label_samples(label_samples)
+        means.append(aligned.mean(axis=0))
+        stds.append(np.maximum(aligned.std(axis=0), STD_MIN[None, :]))
+
+        durations = np.asarray([sample["duration"] for sample in label_samples])
+        duration_means.append(float(durations.mean()))
+        duration_stds.append(max(float(durations.std()), DURATION_STD_MIN))
+
+        movements = np.stack([sample["movement"] for sample in label_samples])
+        movement_means.append(movements.mean(axis=0))
+        movement_stds.append(
+            np.maximum(movements.std(axis=0), MOVEMENT_GLOBAL_STD_MIN)
+        )
+        signer_ids = {sample["signer_id"] for sample in label_samples}
+        signer_counts.append(len(signer_ids - {""}))
+        sample_counts.append(len(label_samples))
+
+    templates = _validate_template_arrays(
+        labels,
+        np.stack(means),
+        np.stack(stds),
+        np.asarray(duration_means),
+        np.asarray(duration_stds),
+        np.stack(movement_means),
+        np.stack(movement_stds),
+    )
+    templates["target_frames"] = np.asarray(target_frames, dtype=np.int64)
+    templates["signer_counts"] = np.asarray(signer_counts, dtype=np.int64)
+    templates["sample_counts"] = np.asarray(sample_counts, dtype=np.int64)
+    return templates
+
+
+def save_templates(path, templates):
+    """Persist arrays returned by ``build_dynamic_templates`` as NPZ."""
+    path = Path(path)
+    required = (
+        "labels",
+        "means",
+        "stds",
+        "duration_means",
+        "duration_stds",
+        "movement_means",
+        "movement_stds",
+    )
+    missing = [key for key in required if key not in templates]
+    if missing:
+        raise ValueError(f"Template thiếu trường: {', '.join(missing)}")
+    with path.open("wb") as file:
+        np.savez_compressed(
+            file,
+            schema_version=np.asarray(SCHEMA_VERSION, dtype=np.int64),
+            labels=templates["labels"],
+            means=templates["means"],
+            stds=templates["stds"],
+            duration_means=templates["duration_means"],
+            duration_stds=templates["duration_stds"],
+            movement_means=templates["movement_means"],
+            movement_stds=templates["movement_stds"],
+            target_frames=templates.get(
+                "target_frames",
+                np.asarray(templates["means"].shape[1], dtype=np.int64),
+            ),
+            signer_counts=templates.get(
+                "signer_counts",
+                np.zeros(len(templates["labels"]), dtype=np.int64),
+            ),
+            sample_counts=templates.get(
+                "sample_counts",
+                np.zeros(len(templates["labels"]), dtype=np.int64),
+            ),
+        )

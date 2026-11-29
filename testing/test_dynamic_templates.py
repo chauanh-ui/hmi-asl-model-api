@@ -1,0 +1,145 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from errors.error_detection_dynamic import (
+    FEATURE_COUNT,
+    MOVEMENT_START,
+    STD_MIN,
+    detect_errors,
+    load_templates,
+)
+from errors.feature_sample import (
+    build_dynamic_templates,
+    make_feature_sample,
+    save_templates,
+)
+from ai.gesturesign_features import landmarks as lm
+
+
+def _sample(label, signer_id, duration, offset=0.0, time_shift=0):
+    time = np.linspace(0.0, 1.0, 8)
+    if time_shift:
+        time = np.clip(time + time_shift / 8, 0.0, 1.0)
+    features = np.zeros((len(time), FEATURE_COUNT), dtype=float)
+    features[:, :40] = time[:, None] + offset
+    features[:, 40:46] = time[:, None] * 0.5 + offset
+    features[:, 46:58] = time[:, None] * 0.25 + offset
+    features[:, MOVEMENT_START] = np.gradient(time)
+    features[:, MOVEMENT_START + 1] = np.gradient(time)
+    features[:, MOVEMENT_START + 2] = -np.gradient(time)
+    return {
+        "label": label,
+        "signer_id": signer_id,
+        "features": features,
+        "duration_seconds": duration,
+        "movement_features": np.array([0.2 + offset, 1.0 + offset, 0.5, -0.5]),
+    }
+
+
+def _raw_landmark_sequence():
+    frames = np.full((12, lm.N_POINTS, 3), np.nan, dtype=np.float32)
+    for frame_index in range(len(frames)):
+        pose = frames[
+            frame_index, lm.POSE_START : lm.POSE_START + lm.N_POSE
+        ]
+        pose[:] = 0.0
+        pose[lm.POSE_LEFT_SHOULDER] = (0.4, 0.3, 0.0)
+        pose[lm.POSE_RIGHT_SHOULDER] = (0.6, 0.3, 0.0)
+        pose[23] = (0.4, 0.7, 0.0)
+        pose[24] = (0.6, 0.7, 0.0)
+
+        hand = frames[
+            frame_index, lm.LEFT_HAND_START : lm.LEFT_HAND_START + lm.N_HAND
+        ]
+        for point_index in range(lm.N_HAND):
+            hand[point_index] = (
+                0.4 + frame_index * 0.002 + point_index * 0.003,
+                0.6 + point_index * 0.01,
+                0.0,
+            )
+    return frames
+
+
+class DynamicTemplateTests(unittest.TestCase):
+    def test_raw_landmarks_become_a_61d_sample_with_duration_and_movement(self):
+        sample = make_feature_sample(
+            _raw_landmark_sequence(),
+            fps=30,
+            label="HELLO",
+            signer_id="signer-1",
+            target_frames=8,
+            preprocess_options={"smoothing_window": 1},
+        )
+
+        self.assertEqual(sample["features"].shape, (8, FEATURE_COUNT))
+        self.assertEqual(sample["movement_features"].shape, (4,))
+        self.assertGreater(sample["duration_seconds"], 0)
+        self.assertTrue(np.isfinite(sample["features"]).all())
+
+    def test_build_templates_resamples_aligns_and_keeps_sequence_statistics(self):
+        samples = [
+            _sample("HELLO", "signer-1", 1.0),
+            _sample("HELLO", "signer-2", 1.2, offset=0.01, time_shift=1),
+            _sample("THANKS", "signer-1", 0.8, offset=0.2),
+        ]
+
+        templates = build_dynamic_templates(samples, target_frames=6)
+
+        self.assertEqual(templates["means"].shape, (2, 6, FEATURE_COUNT))
+        self.assertEqual(templates["stds"].shape, (2, 6, FEATURE_COUNT))
+        self.assertEqual(templates["duration_means"].shape, (2,))
+        self.assertEqual(templates["movement_means"].shape, (2, 4))
+        self.assertEqual(templates["signer_counts"].tolist(), [2, 1])
+        self.assertTrue(
+            np.all(templates["stds"] >= STD_MIN[None, None, :])
+        )
+        self.assertAlmostEqual(templates["duration_means"][0], 1.1)
+
+    def test_load_and_detect_dynamic_sequence_with_duration_and_movement(self):
+        samples = [
+            _sample("HELLO", "signer-1", 1.0),
+            _sample("HELLO", "signer-2", 1.2, offset=0.01, time_shift=1),
+        ]
+        templates = build_dynamic_templates(samples, target_frames=6)
+        query = {
+            "features": samples[0]["features"],
+            "duration_seconds": samples[0]["duration_seconds"],
+            "movement_features": samples[0]["movement_features"],
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "templates.npz"
+            save_templates(path, templates)
+            loaded = load_templates(path)
+            result = detect_errors(query, "HELLO", loaded)
+
+        self.assertEqual(loaded["means"].shape, (1, 6, FEATURE_COUNT))
+        self.assertEqual(loaded["stds"].shape, (1, 6, FEATURE_COUNT))
+        self.assertEqual(result["components"]["duration"]["score"], 75.0)
+        self.assertEqual(result["components"]["duration"]["deviations"], [])
+        self.assertIn("movement", result["components"])
+        self.assertTrue(0 <= result["score"] <= 100)
+
+    def test_detector_reports_duration_deviation(self):
+        sample = _sample("HELLO", "signer-1", 1.0)
+        templates = build_dynamic_templates([sample], target_frames=6)
+        query = {
+            "features": sample["features"][:4],
+            "duration_seconds": 2.0,
+            "movement_features": sample["movement_features"],
+        }
+
+        result = detect_errors(query, "HELLO", templates)
+
+        self.assertLess(result["components"]["duration"]["score"], 100.0)
+        self.assertEqual(
+            result["components"]["duration"]["deviations"][0]["feature"],
+            "duration",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
