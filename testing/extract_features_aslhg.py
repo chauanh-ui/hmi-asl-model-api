@@ -7,7 +7,6 @@ import sys
 from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace
-from itertools import combinations
 
 import numpy as np
 
@@ -18,6 +17,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 from errors.handshape import HANDSHAPE_FEATURES
 from errors.orientation import ORIENTATION_FEATURES
 from features import feature_extraction as fe
+from testing.alphabet_differnece import CONFUSABLE_PAIRS
 
 REQUIRED_LANDMARK_KEY = "landmarks_normalized"
 REQUIRED_METADATA_KEYS = ("person", "letter", "image")
@@ -34,6 +34,7 @@ ORIENTATION_K = 4.0
 HANDSHAPE_MIN_FLOOR = 0.02
 ORIENTATION_MIN_FLOOR = 0.10
 AUXILIARY_THRESHOLD_MULTIPLIER = 1.5
+PAIR_FEATURE_MIN_GAP_OVER_THRESHOLD = 1.5
 
 DEFAULT_PRIMARY_FEATURES = (
     "index_pip_angle",
@@ -397,6 +398,110 @@ def _write_template_reviews(output_path, summaries, template_data):
     return template_review_path, confusion_review_path
 
 
+def _load_confusion_pairs(confusion_review_path):
+    """Combine dataset review pairs, curated pairs, and generated group pairs."""
+    pairs = {tuple(sorted(pair)) for pair in CONFUSABLE_PAIRS}
+    for group in CONFUSION_GROUPS.values():
+        pairs.update(
+            tuple(sorted(pair)) for pair in combinations(group[:3], 2)
+        )
+
+    confusion_review_path = Path(confusion_review_path)
+    if confusion_review_path.is_file():
+        with confusion_review_path.open(
+            "r", newline="", encoding="utf-8-sig"
+        ) as review_file:
+            reader = csv.DictReader(review_file)
+            if reader.fieldnames is None or "pair" not in reader.fieldnames:
+                raise ValueError(
+                    f"Confusion-pair dataset is missing the 'pair' column: "
+                    f"{confusion_review_path}"
+                )
+            for row in reader:
+                value = row["pair"]
+                letters = value.split("/") if value else []
+                if (
+                    len(letters) != 2
+                    or any(
+                        len(letter) != 1
+                        or letter not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                        for letter in letters
+                    )
+                    or letters[0] == letters[1]
+                ):
+                    raise ValueError(
+                        f"Invalid confusion pair {value!r} in "
+                        f"{confusion_review_path}"
+                    )
+                pairs.add(tuple(sorted(letters)))
+    return tuple(sorted(pairs))
+
+
+def build_pair_features(letters, templates, thresholds, pairs):
+    """Select pairwise features whose template gap is at least 1.5 thresholds."""
+    letters = np.asarray(letters, dtype=str)
+    templates = np.asarray(templates, dtype=np.float64)
+    thresholds = np.asarray(thresholds, dtype=np.float64)
+    expected_shape = (len(letters), len(FEATURE_NAMES))
+    if templates.shape != expected_shape or thresholds.shape != expected_shape:
+        raise ValueError(
+            f"templates and thresholds must have shape {expected_shape}"
+        )
+    if not np.isfinite(templates).all() or not np.isfinite(thresholds).all():
+        raise ValueError("templates and thresholds must contain only finite values")
+    if np.any(thresholds <= 0):
+        raise ValueError("thresholds must be greater than zero")
+    letter_index = {str(letter): index for index, letter in enumerate(letters)}
+    if len(letter_index) != len(letters):
+        raise ValueError("letters must be unique")
+
+    pair_features = {}
+    for pair in pairs:
+        first_letter, second_letter = pair
+        if first_letter not in letter_index or second_letter not in letter_index:
+            raise ValueError(f"Confusion pair {pair!r} is missing a letter template")
+        first_index = letter_index[first_letter]
+        second_index = letter_index[second_letter]
+        pair_thresholds = np.maximum(
+            thresholds[first_index], thresholds[second_index]
+        )
+        gap_ratios = (
+            np.abs(templates[first_index] - templates[second_index])
+            / pair_thresholds
+        )
+        pair_features[pair] = tuple(
+            FEATURE_NAMES[index]
+            for index in np.flatnonzero(
+                gap_ratios >= PAIR_FEATURE_MIN_GAP_OVER_THRESHOLD
+            )
+        )
+    return pair_features
+
+
+def _write_pair_features(output_path, pair_features):
+    """Write the precomputed tuple-keyed feature table as a Python module."""
+    pair_features_path = output_path.with_name(
+        f"{output_path.stem}_pair_features.py"
+    )
+    with pair_features_path.open("w", encoding="utf-8", newline="\n") as output_file:
+        output_file.write(
+            '"""Generated pair-discriminating features for ASL_Hg templates."""\n\n'
+            f"PAIR_FEATURE_MIN_GAP_OVER_THRESHOLD = "
+            f"{PAIR_FEATURE_MIN_GAP_OVER_THRESHOLD!r}\n"
+            "PAIR_FEATURES = {\n"
+        )
+        for pair, features in sorted(pair_features.items()):
+            if not features:
+                output_file.write(f"    {pair!r}: (),\n")
+                continue
+            output_file.write(f"    {pair!r}: (\n")
+            for feature in features:
+                output_file.write(f"        {feature!r},\n")
+            output_file.write("    ),\n")
+        output_file.write("}\n")
+    return pair_features_path
+
+
 def build_template_dataset(input_path, output_path):
     """Aggregate extracted features into person summaries and letter templates."""
     input_path = Path(input_path)
@@ -426,6 +531,16 @@ def build_template_dataset(input_path, output_path):
         summaries["within_person_mad"],
         summaries["letters"],
         summaries["people"],
+    )
+    confusion_review_path = output_path.with_name(
+        f"{output_path.stem}_confusion_pairs.csv"
+    )
+    confusion_pairs = _load_confusion_pairs(confusion_review_path)
+    pair_features = build_pair_features(
+        summaries["letters"],
+        template_data["templates"],
+        template_data["thresholds"],
+        confusion_pairs,
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -459,6 +574,7 @@ def build_template_dataset(input_path, output_path):
         )
 
     review_paths = _write_template_reviews(output_path, summaries, template_data)
+    pair_features_path = _write_pair_features(output_path, pair_features)
     print(f"Templates: {output_path}")
     print(f"Person-letter templates: {template_data['templates'].shape}")
     print(
@@ -467,6 +583,7 @@ def build_template_dataset(input_path, output_path):
     )
     print(f"Template review: {review_paths[0]}")
     print(f"Confusion-pair review: {review_paths[1]}")
+    print(f"Pair features: {pair_features_path}")
     return template_data["templates"]
 
 

@@ -1,5 +1,6 @@
 import numpy as np
 
+from dataset.ASL_Hg_templates_pair_features import PAIR_FEATURES
 from errors.handshape import HANDSHAPE_FEATURES
 from errors.orientation import ORIENTATION_FEATURES
 
@@ -13,6 +14,7 @@ GROUPS = {
 #  "location": np.arange(44, 46),
 FEATURE_COUNT = 44
 IDX = np.arange(FEATURE_COUNT)
+PAIR_CONFUSION_SCORE_CAP = 40.0
 
 # Trọng số khi gộp điểm tổng; movement chưa được tính.
 WEIGHTS = {"handshape": 0.5, "orientation": 0.2}  # , "location": 0.15
@@ -28,6 +30,9 @@ FEATURES = {
     **{index + 40: feature for index, feature in ORIENTATION_FEATURES.items()},
     # 44: {"feature": "wrist_x", "unit": "normalized_coordinate", "scale": 1.0},
     # 45: {"feature": "wrist_y", "unit": "normalized_coordinate", "scale": 1.0},
+}
+FEATURE_INDEX_BY_NAME = {
+    metadata["feature"]: index for index, metadata in FEATURES.items()
 }
 
 
@@ -99,6 +104,84 @@ def load_threshold_templates(path):
         str(label): (template.copy(), threshold.copy())
         for label, template, threshold in zip(labels, templates, thresholds)
     }
+
+
+def detect_pair_confusion(x, target, templates):
+    """Return a likely confusable label when its selected features fit better."""
+    x = np.asarray(x, dtype=float)
+    if x.shape != (FEATURE_COUNT,):
+        raise ValueError(f"x phải có đúng {FEATURE_COUNT} đặc trưng")
+    if not np.isfinite(x).all():
+        return None
+    if target not in templates:
+        raise KeyError(target)
+
+    target_template, target_thresholds = templates[target]
+    target_template = np.asarray(target_template, dtype=float)
+    target_thresholds = np.asarray(target_thresholds, dtype=float)
+    candidates = []
+
+    for pair, feature_names in PAIR_FEATURES.items():
+        if target not in pair:
+            continue
+        other = pair[1] if pair[0] == target else pair[0]
+        if other not in templates or not feature_names:
+            continue
+
+        other_template, other_thresholds = templates[other]
+        other_template = np.asarray(other_template, dtype=float)
+        other_thresholds = np.asarray(other_thresholds, dtype=float)
+        indices = []
+        for name in feature_names:
+            if name not in FEATURE_INDEX_BY_NAME:
+                raise ValueError(f"Unknown pair-discriminating feature: {name}")
+            indices.append(FEATURE_INDEX_BY_NAME[name])
+        indices = np.asarray(indices, dtype=int)
+        pair_thresholds = np.maximum(
+            target_thresholds[indices], other_thresholds[indices]
+        )
+        target_differences = np.abs(x[indices] - target_template[indices])
+        other_differences = np.abs(x[indices] - other_template[indices])
+        target_distance = float(
+            np.sqrt(np.mean(np.square(target_differences / pair_thresholds)))
+        )
+        other_distance = float(
+            np.sqrt(np.mean(np.square(other_differences / pair_thresholds)))
+        )
+        support = float(np.mean(other_differences < target_differences))
+
+        if other_distance > 1.0 or support <= 0.5 or other_distance >= target_distance:
+            continue
+
+        relative_improvement = (
+            target_distance - other_distance
+        ) / max(target_distance, 1e-12)
+        if support >= 0.8 and other_distance <= 0.5 and relative_improvement >= 0.5:
+            confidence = "high"
+        elif (
+            support >= 0.65
+            and other_distance <= 0.75
+            and relative_improvement >= 0.25
+        ):
+            confidence = "medium"
+        else:
+            confidence = "low"
+        candidates.append(
+            (
+                support,
+                relative_improvement,
+                -other_distance,
+                {
+                    "looks_like": other,
+                    "confidence": confidence,
+                    "discriminating_features": list(feature_names),
+                },
+            )
+        )
+
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item[:3])[3]
 
 
 def _score(z):

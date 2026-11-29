@@ -15,6 +15,8 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from errors.error_detection_static import (
     FEATURE_COUNT,
+    PAIR_CONFUSION_SCORE_CAP,
+    detect_pair_confusion,
     load_templates,
     load_threshold_templates,
     main as detect_feature_errors,
@@ -24,6 +26,10 @@ import numpy as np
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
 
 from ai.onnx_alphabet import OnnxAlphabetClassifier
+
+DEFAULT_ERROR_TEMPLATE_PATH = (
+    Path(__file__).resolve().parents[1] / "dataset" / "ASL_Hg_templates.npz"
+)
 
 
 # kiểm tra dữ liệu đầu vào
@@ -357,26 +363,23 @@ class Error:
                     group: {"score": None, "deviations": []}
                     for group in ("handshape", "orientation", "location")
                 },
+                "confusion": None,
                 "errors": ["no_hand"],
             }
 
-        template_path = os.environ.get("AI_ERROR_TEMPLATE_DATA")  # là cái méo gì v
-        if not template_path:
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "code": "template_data_unavailable",
-                    "message": "Set AI_ERROR_TEMPLATE_DATA to a prebuilt template .npz file.",
-                },
-            )
-
+        template_path = os.environ.get("AI_ERROR_TEMPLATE_DATA") or str(
+            DEFAULT_ERROR_TEMPLATE_PATH
+        )
         path = Path(template_path)
         if not path.is_file():
             raise HTTPException(
                 status_code=503,
                 detail={
                     "code": "template_data_not_found",
-                    "message": f"Template file does not exist: {path}",
+                    "message": (
+                        f"Template file does not exist: {path}. "
+                        "Set AI_ERROR_TEMPLATE_DATA to override the default path."
+                    ),
                 },
             )
 
@@ -394,12 +397,20 @@ class Error:
         try:
             if template_format == "thresholds":
                 template, thresholds = templates[target]
-                return detect_feature_errors(
+                result = detect_feature_errors(
                     features,
                     target,
                     {target: template},
                     thresholds=thresholds,
                 )
+                result["confusion"] = detect_pair_confusion(
+                    features, target, templates
+                )
+                if result["confusion"] is not None:
+                    result["score"] = min(
+                        result["score"], PAIR_CONFUSION_SCORE_CAP
+                    )
+                return result
             return detect_feature_errors(features, target, templates)
         except KeyError as exc:
             raise HTTPException(

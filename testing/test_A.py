@@ -22,10 +22,16 @@ if str(ROOT) not in sys.path:
 from errors.error_detection_static import (
     FEATURE_COUNT,
     FEATURES,
+    PAIR_CONFUSION_SCORE_CAP,
+    detect_pair_confusion,
     main as detect_feature_errors,
 )
+from dataset.ASL_Hg_templates_pair_features import PAIR_FEATURES
 from features import feature_extraction as fe
 from testing.extract_features_aslhg import (
+    FEATURE_NAMES,
+    _load_confusion_pairs,
+    build_pair_features,
     build_letter_templates,
     extract_feature_groups,
     summarize_person_letter_features,
@@ -34,7 +40,7 @@ from testing.extract_landmark import canonicalize_handedness
 
 REQUEST_PATH = ROOT / "integration" / "onnx_example_request.json"
 LANDMARK_DATASET_PATH = ROOT / "dataset" / "ASL_Hg_landmarks.npz"
-IMAGE_PATH = ROOT / "testing" / "image_asl" / "B1029.jpg"
+IMAGE_PATH = ROOT / "testing" / "image_asl" / "A1002.jpg"
 
 
 def _features_from_landmarks(landmarks, width, height, handedness):
@@ -115,8 +121,17 @@ def _extract_image_landmarks(image_path):
     return landmarks, width, height, handedness.label, float(handedness.score)
 
 
-def _build_target_template(dataset_path, target):
-    """Build the target template and thresholds from normalized training landmarks."""
+def _confusion_template_labels(target):
+    labels = {target}
+    for pair, feature_names in PAIR_FEATURES.items():
+        if target in pair and feature_names:
+            labels.update(letter for letter in pair if letter != target)
+    return labels
+
+
+def _build_target_templates(dataset_path, target_labels):
+    """Build templates and thresholds for a target and its confusable labels."""
+    target_labels = {str(label).strip().upper() for label in target_labels}
     with np.load(dataset_path, allow_pickle=False) as dataset:
         required = {"landmarks_normalized", "person", "letter"}
         missing = required - set(dataset.files)
@@ -127,18 +142,23 @@ def _build_target_template(dataset_path, target):
 
         letters = dataset["letter"].astype(str)
         people = dataset["person"].astype(str)
-        target_mask = letters == target
-        if not target_mask.any():
-            raise ValueError(f"No training landmarks found for target {target!r}")
-        landmarks = dataset["landmarks_normalized"][target_mask]
-        target_people = people[target_mask]
+        missing_labels = target_labels - set(letters.tolist())
+        if missing_labels:
+            raise ValueError(
+                f"No training landmarks found for targets "
+                f"{sorted(missing_labels)!r}"
+            )
+        selected = np.isin(letters, tuple(target_labels))
+        landmarks = dataset["landmarks_normalized"][selected]
+        target_people = people[selected]
+        selected_letters = letters[selected]
 
     handshape, orientation = extract_feature_groups(landmarks)
     features = np.concatenate((handshape, orientation), axis=1)
     summaries = summarize_person_letter_features(
         features,
         target_people,
-        np.full(len(features), target, dtype=str),
+        selected_letters,
     )
     template_data = build_letter_templates(
         summaries["person_medians"],
@@ -146,7 +166,27 @@ def _build_target_template(dataset_path, target):
         summaries["letters"],
         summaries["people"],
     )
-    return template_data["templates"][0], template_data["thresholds"][0]
+    return {
+        str(letter): (
+            template_data["templates"][index],
+            template_data["thresholds"][index],
+        )
+        for index, letter in enumerate(summaries["letters"])
+    }
+
+
+def _detect_with_pair_confusion(features, target, templates):
+    template, thresholds = templates[target]
+    result = detect_feature_errors(
+        features,
+        target,
+        {target: template},
+        thresholds=thresholds,
+    )
+    result["confusion"] = detect_pair_confusion(features, target, templates)
+    if result["confusion"] is not None:
+        result["score"] = min(result["score"], PAIR_CONFUSION_SCORE_CAP)
+    return result
 
 
 def run_pipeline(request_path=REQUEST_PATH, dataset_path=LANDMARK_DATASET_PATH):
@@ -154,13 +194,11 @@ def run_pipeline(request_path=REQUEST_PATH, dataset_path=LANDMARK_DATASET_PATH):
     target = request.get("target_label")
     if not isinstance(target, str) or not target:
         raise ValueError("request target_label must be a non-empty string")
-    template, thresholds = _build_target_template(dataset_path, target)
-    return detect_feature_errors(
-        features,
-        target,
-        {target: template},
-        thresholds=thresholds,
+    target = target.strip().upper()
+    templates = _build_target_templates(
+        dataset_path, _confusion_template_labels(target)
     )
+    return _detect_with_pair_confusion(features, target, templates)
 
 
 def run_image_pipeline(image_path, target=None, dataset_path=LANDMARK_DATASET_PATH):
@@ -182,13 +220,10 @@ def run_image_pipeline(image_path, target=None, dataset_path=LANDMARK_DATASET_PA
     else:
         target = target.strip().upper()
 
-    template, thresholds = _build_target_template(dataset_path, target)
-    result = detect_feature_errors(
-        features,
-        target,
-        {target: template},
-        thresholds=thresholds,
+    templates = _build_target_templates(
+        dataset_path, _confusion_template_labels(target)
     )
+    result = _detect_with_pair_confusion(features, target, templates)
     result["input"] = {
         "type": "image",
         "path": str(image_path),
@@ -200,6 +235,70 @@ def run_image_pipeline(image_path, target=None, dataset_path=LANDMARK_DATASET_PA
 
 
 class ErrorPipelineTests(unittest.TestCase):
+    def test_pair_candidates_include_dataset_and_curated_pairs(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            confusion_path = Path(temp_dir) / "confusion_pairs.csv"
+            confusion_path.write_text("pair\nB/Z\n", encoding="utf-8")
+
+            pairs = _load_confusion_pairs(confusion_path)
+
+        self.assertIn(("B", "Z"), pairs)
+        self.assertIn(("A", "M"), pairs)
+
+    def test_pair_features_require_gap_at_least_one_and_a_half_thresholds(self):
+        templates = np.zeros((2, len(FEATURE_NAMES)))
+        thresholds = np.ones_like(templates)
+        templates[1, 0] = 1.5
+        templates[1, 1] = 1.49
+
+        pair_features = build_pair_features(
+            ("A", "M"), templates, thresholds, (("A", "M"),)
+        )
+
+        self.assertEqual(pair_features[("A", "M")], (FEATURE_NAMES[0],))
+
+    def test_request_and_image_pipelines_report_pair_confusion(self):
+        target_features = np.zeros(FEATURE_COUNT)
+        other_template = np.zeros(FEATURE_COUNT)
+        pair_feature_indices = [
+            index
+            for index in range(FEATURE_COUNT)
+            if FEATURES[index]["feature"] in PAIR_FEATURES[("A", "M")]
+        ]
+        other_template[pair_feature_indices] = 0.2
+        target_thresholds = np.full(FEATURE_COUNT, 0.2)
+        templates = {
+            "A": (target_features, target_thresholds),
+            "M": (other_template, target_thresholds),
+        }
+        expected_confusion = {
+            "looks_like": "M",
+            "confidence": "high",
+            "discriminating_features": list(PAIR_FEATURES[("A", "M")]),
+        }
+        patched = __name__
+
+        with patch(
+            f"{patched}._extract_request_features",
+            return_value=({"target_label": "A"}, other_template),
+        ), patch(f"{patched}._build_target_templates", return_value=templates):
+            request_result = run_pipeline()
+
+        with patch(
+            f"{patched}._extract_image_landmarks",
+            return_value=(np.zeros((21, 3)), 640, 480, "Right", 0.99),
+        ), patch(
+            f"{patched}._features_from_landmarks", return_value=other_template
+        ), patch(
+            f"{patched}._build_target_templates", return_value=templates
+        ):
+            image_result = run_image_pipeline("A_sample.jpg", target="A")
+
+        self.assertEqual(request_result["confusion"], expected_confusion)
+        self.assertEqual(request_result["score"], PAIR_CONFUSION_SCORE_CAP)
+        self.assertEqual(image_result["confusion"], expected_confusion)
+        self.assertEqual(image_result["score"], PAIR_CONFUSION_SCORE_CAP)
+
     def test_request_handedness_corrects_orientation_before_feature_extraction(self):
         request, features = _extract_request_features(REQUEST_PATH)
         landmarks = np.asarray(request["landmarks"], dtype=float)
@@ -286,6 +385,75 @@ class ErrorPipelineTests(unittest.TestCase):
         orientation = result["components"]["orientation"]["deviations"][2]
         self.assertEqual(orientation["signed_deviation"], 5.0)
         self.assertEqual(orientation["direction"], "excess")
+        self.assertIsNone(result["confusion"])
+
+    def test_api_error_detection_uses_default_template_path_when_unset(self):
+        from api.main import Error
+
+        feature_names = np.asarray(
+            [FEATURES[index]["feature"] for index in range(FEATURE_COUNT)]
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            template_path = Path(temp_dir) / "thresholds.npz"
+            np.savez(
+                template_path,
+                letters=np.asarray(["A"]),
+                templates=np.zeros((1, FEATURE_COUNT)),
+                thresholds=np.full((1, FEATURE_COUNT), 0.1),
+                feature_names=feature_names,
+            )
+            with patch("api.main.DEFAULT_ERROR_TEMPLATE_PATH", template_path):
+                with patch.dict(os.environ, {"AI_ERROR_TEMPLATE_DATA": ""}):
+                    result = Error.error_detection(np.zeros(FEATURE_COUNT), "A")
+
+        self.assertEqual(result["score"], 100.0)
+        self.assertIsNone(result["confusion"])
+
+    def test_api_error_detection_penalizes_a_hand_closer_to_a_confusable_letter(self):
+        from api.main import Error
+
+        feature_indices = [
+            index
+            for index in range(FEATURE_COUNT)
+            if FEATURES[index]["feature"] in PAIR_FEATURES[("A", "M")]
+        ]
+        features = np.zeros(FEATURE_COUNT)
+        templates = np.zeros((2, FEATURE_COUNT))
+        templates[1, feature_indices] = 0.2
+        features[feature_indices] = 0.2
+        thresholds = np.full((2, FEATURE_COUNT), 0.2)
+        feature_names = np.asarray(
+            [FEATURES[index]["feature"] for index in range(FEATURE_COUNT)]
+        )
+        baseline = detect_feature_errors(
+            features,
+            "A",
+            {"A": templates[0]},
+            thresholds=thresholds[0],
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            template_path = Path(temp_dir) / "thresholds.npz"
+            np.savez(
+                template_path,
+                letters=np.asarray(["A", "M"]),
+                templates=templates,
+                thresholds=thresholds,
+                feature_names=feature_names,
+            )
+            with patch.dict(os.environ, {"AI_ERROR_TEMPLATE_DATA": str(template_path)}):
+                result = Error.error_detection(features, "A")
+
+        self.assertGreater(baseline["score"], 40)
+        self.assertEqual(result["score"], 40)
+        self.assertEqual(
+            result["confusion"],
+            {
+                "looks_like": "M",
+                "confidence": "high",
+                "discriminating_features": list(PAIR_FEATURES[("A", "M")]),
+            },
+        )
 
     def test_api_error_detection_keeps_legacy_mean_std_templates(self):
         from api.main import Error
@@ -370,7 +538,7 @@ def main():
 
     if args.image:
         result = run_image_pipeline(
-            image_path=args.image, target="B", dataset_path=args.dataset
+            image_path=args.image, target="A", dataset_path=args.dataset
         )
     else:
         result = run_pipeline(args.request, args.dataset)

@@ -27,11 +27,11 @@ Swagger: http://127.0.0.1:8001/docs. Chi tiết: [HANDOFF_BE.md](HANDOFF_BE.md).
 
 MediaPipe chạy ở FE; FE/BE gửi landmark gốc, không gửi ảnh/video vào gói này.
 
-Endpoint phát hiện lỗi cần biến môi trường `AI_ERROR_TEMPLATE_DATA` trỏ tới file
-`.npz` template đã tạo trước bằng `build_templates(X, y)` rồi lưu với
-`save_templates(path, templates)`. File chứa `labels`, `means`, `stds`; API chỉ
-nạp template đã lưu, cache để tái sử dụng, không tính template lại mỗi request.
-Chưa có file template thì endpoint trả HTTP 503.
+Endpoint phát hiện lỗi mặc định dùng file template đã tạo trước
+`dataset/ASL_Hg_templates.npz`, cùng bộ dữ liệu chuẩn hóa mà pipeline trong
+`testing/test_A.py` sử dụng. Có thể đặt `AI_ERROR_TEMPLATE_DATA` để ghi đè đường
+dẫn mặc định. API cache template đã nạp, không tính template lại mỗi request.
+Nếu file template không tồn tại hoặc không hợp lệ, endpoint trả lỗi HTTP.
 
 24 chữ tĩnh dùng ONNX. J cần hình tay I/J + quỹ đạo ngón út.
 Z cần hình tay D/Z từ ONNX + quỹ đạo ngón trỏ đã lọc, cả hai bắt buộc đạt.
