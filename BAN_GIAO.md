@@ -1,8 +1,10 @@
-# Bàn giao phần HCI Feedback (Chi → Châu Anh), 29/11/2026
- AI (phát hiện lỗi, sinh feedback, thích ứng cấp), phía FE (hiển thị)
+# Bàn giao phần HCI Feedback chữ cái (Chi → Châu Anh), 29/11/2026
+
+Châu Anh phụ trách **phát hiện lỗi và feedback cho màn luyện chữ cái (V1: 24 chữ tĩnh + J, Z)**:
+phía AI (phát hiện lỗi, sinh feedback, thích ứng cấp) và phía FE (hiển thị). Từ vựng V2 chưa làm.
+
 Đọc theo thứ tự: file này → [HANDOFF_FEEDBACK.md](HANDOFF_FEEDBACK.md) (API, quy tắc, số liệu) →
 [README.md](README.md) (cài đặt, cấu trúc thư mục).
-
 
 ## 1. Hệ thống hiện tại (một lượt luyện chữ cái)
 
@@ -11,11 +13,11 @@ FE (MediaPipe, landmark chưa lật gương + nhãn tay)
   → POST AI /api/v1/ai/feedback  {frames, target_label, mode, history}
       1. Classifier ONNX quyết định đúng/sai (J/Z: + luật quỹ đạo)
       2. Sai → so 46 đặc trưng với mẫu chuẩn 12 người (z-score) + hướng 3D theo góc
-      3. Chỉ tính MỘT thành phần sai chính (H hình dạng / O hướng / L vị trí / M chuyển động)
-      4. Sinh câu cấp 1 theo quy tắc (không LLM) + gom gợi ý theo ngón + điểm cần tô
+      3. Chỉ tính MỘT thành phần sai chính (H hình dạng / O hướng / L vị trí / M chuyển động J, Z)
+      4. Sinh câu cấp 1 theo quy tắc (không LLM): "giống chữ X" + gợi ý gom theo ngón + điểm cần tô
       5. Cập nhật lịch sử, chọn cấp 1→2→3 (adaptive) hoặc luôn cấp 1 (fixed)
   ← feedbacks[], errors[], history, similar_sign, descriptors
-FE lưu history theo (người học, ký hiệu, phiên), gửi errors + feedback_level sang BE /attempts
+FE lưu history theo (người học, chữ), gửi errors + feedback_level sang BE /attempts
 ```
 
 AI không lưu trạng thái; lịch sử do FE giữ và gửi lại mỗi lượt.
@@ -25,7 +27,7 @@ AI không lưu trạng thái; lịch sử do FE giữ và gửi lại mỗi lư�
 | Repo / nhánh | Nội dung |
 | --- | --- |
 | `tree115/hmi-asl-model-api` nhánh **`chi/feedback-primary`** | Bản mới nhất `feedback-l1-v5`, **chưa merge vào `main`** (main còn bản cũ `feedback-l1-v2`) |
-| `chauanh-ui/hmi-asl-app` nhánh `thuong` | FE (đã gọi `/api/v1/ai/feedback`) |
+| `chauanh-ui/hmi-asl-app` nhánh `thuong` | FE: màn luyện tập `src/pages/S3Practice.tsx`, overlay `src/lib/vision.ts` |
 | `HoaiiThuongg/hci_backend` `master` | BE (không cần sửa để dùng feedback) |
 
 File chính phía AI:
@@ -35,12 +37,13 @@ File chính phía AI:
 | `api/main.py` → `feedback()` | Endpoint, ghép mọi bước |
 | `feedback/feedback_generation.py` | Câu feedback, gom gợi ý theo ngón, chọn thành phần chính, gợi ý hướng/chuyển động, `similar_sign` |
 | `feedback/feedback_adaptation.py`, `feedback_manager.py`, `history_summary.py` | Lịch sử lỗi, tăng/giảm cấp |
-| `errors/error_detection_static.py` | So đặc trưng với mẫu (z-score) |
+| `errors/error_detection_static.py` | So đặc trưng với mẫu (z-score), điểm từng ngón |
 | `errors/orientation3d.py` | Hướng 3D, lật tay trái |
+| `errors/pair_features.py` | Đặc trưng phân biệt cặp chữ dễ nhầm (A/S, U/V…) |
 | `features/descriptors.py` | Mô tả dễ đọc 4 thành phần (ngón 0/1, hysteresis, chuyển động) |
 | `scripts/multisigner_templates.py` | Tạo lại + đánh giá mẫu chuẩn (`build`, `evaluate`, `orient3d-*`, `render`) |
 | `data/error_templates.npz`, `data/orientation3d_templates.npz` | Mẫu chuẩn đang dùng |
-| `data/features/*.features.npz` | Landmark + đặc trưng đã trích của ASL-HG (10 người), danrasband, grassknoted: dùng để tạo lại/đánh giá mẫu mà không cần tải ảnh |
+| `data/features/*.features.npz` | Đặc trưng đã trích của ASL-HG (10 người), danrasband, grassknoted: tạo lại/đánh giá mẫu không cần tải ảnh |
 
 ## 3. Chạy và kiểm tra
 
@@ -54,7 +57,7 @@ python -m unittest api.testing.test_feedback_api feedback.testing.test_feedback_
 python -m scripts.check_handoff
 ```
 
-Kỳ vọng: 97 test OK, check_handoff 8/8. Đánh giá lại mẫu chuẩn (không cần mediapipe):
+Kỳ vọng: 101 test OK, check_handoff 8/8. Đánh giá lại mẫu chuẩn (không cần mediapipe):
 
 ```powershell
 python -m scripts.multisigner_templates evaluate --inputs data/features/aslhg.features.npz data/features/danras.features.npz data/features/grassknoted.features.npz --baseline data/error_templates_grassknoted.npz
@@ -67,53 +70,72 @@ python -m scripts.multisigner_templates orient3d-evaluate --inputs data/features
 | --- | --- |
 | Classifier quyết định đúng/sai; so đặc trưng chỉ dùng khi đã sai | So đặc trưng còn báo lệch 61% lượt làm đúng (người lạ, LOSO) |
 | Chỉ tính **một** thành phần sai/lượt, còn lại vào `suppressed_components` | Trước đây sai hình dạng kéo theo cả hướng, vị trí bị tăng cấp oan |
-| Mẫu chuẩn 12 người, mỗi người trọng số như nhau | Mẫu 1 người báo lệch 99% lượt làm đúng → còn 61% |
+| Mẫu chuẩn 12 người, mỗi người trọng số như nhau (trung bình + độ lệch chuẩn) | Mẫu 1 người báo lệch 99% lượt làm đúng → còn 61%. Thử MAD (ý nhánh Tuyen): tệ hơn, 87,5% |
 | Hướng chấm theo góc 3D, ngưỡng max(20°, p95 của chữ) | Paper dùng 20°; chỉ đúng lỗi hướng 71% → 99,9% (LOSO) |
 | Gợi ý gom theo ngón, tối đa 2 việc | Nhắc 1 đặc trưng thì sửa 1 ngón vẫn sai; ví dụ A→B: 40/40 "duỗi thẳng 4 ngón" |
+| Cặp chữ dễ nhầm: chỉ nhắc chỗ hai chữ khác nhau | Câu ổn định hơn: S→A 6/40 → 40/40, U↔V → 40/40 |
 | Không dùng LLM | Câu tái hiện được, so Fixed/Adaptive công bằng |
 | Lật tay trái về tay phải; FE gửi `Right` cho tay phải thật | Thử trên app 29/11: dùng `Left` thì tay phải bị báo "hướng vào người" |
 | J/Z: hình tay đúng, quỹ đạo sai → lỗi chuyển động | Trước đây lượt bị bỏ qua, người học không được nhắc |
+| Thành phần vị trí (L) gần như không bao giờ là lỗi chính | Thử 3.000 lượt sai trên ASL-HG: H 66%, O 34%, L 0,1% (chữ cái không phụ thuộc vị trí) |
 
 Số liệu đều đo trên ảnh chụp sẵn (ASL-HG...), **chưa đo trên người dùng thật qua webcam**.
 
-## 5. Việc còn lại (ưu tiên từ trên xuống)
+## 5. Lỗi đang có (Chi kiểm tra 29/11, FE `thuong` @ dbbef7b + AI `chi/feedback-primary`)
 
-1. **Bỏ chấm giả từ V2** ở FE `src/pages/S3Practice.tsx` (~dòng 349–359): khi AI trả `not_evaluated` +
-   `unsupported_target`, FE gọi `mockClassify` (đúng ngẫu nhiên 45%) và **lưu vào BE** → làm hỏng số liệu
-   "hay sai nhất" và dữ liệu thí nghiệm. Thay bằng nhận diện từ thật (`predictWord` + Holistic như
-   `S7Game.tsx`) hoặc hiện "chưa chấm được từ này".
-2. **Kiểm tra tay phải/trái**: chữ B bằng tay phải, lòng bàn tay hướng camera → không bị báo "xoay cổ
-   tay… hướng vào người". Nếu bị: đặt `AI_TEMPLATE_HANDEDNESS=Left`. Thử vài lần bằng tay trái.
-3. **Tô ngón sai** trên overlay `src/lib/vision.ts` bằng `feedbacks[0].highlight_landmarks`
-   (cách vẽ trong HANDOFF_FEEDBACK.md). (Tùy chọn) hiện `descriptors` "Bạn: nắm tay · Mẫu: duỗi cả bốn ngón".
-4. **Thử feedback có kế hoạch + ghi log** (kiểm tra câu nhắc): thêm chế độ ghi log trên AI (bật
-   bằng biến môi trường, ghi landmark + kết quả ra JSONL) rồi cố ý làm sai theo bảng:
+### FE — màn luyện chữ cái (`src/pages/S3Practice.tsx`, số dòng ở commit dbbef7b)
 
-   | Luyện | Làm | Câu đúng phải nói |
-   | --- | --- | --- |
-   | B | tay A | duỗi 4 ngón |
-   | S | tay A | đưa ngón cái lại gần ngón giữa, áp út, út |
-   | U | tay V | khép ngón trỏ với ngón giữa |
-   | H | tay U | xoay bàn tay để các ngón chỉ sang ngang |
-   | J | giữ yên hình I | tay gần như đứng yên, hãy vẽ |
-   | A, B, L, Y | làm đúng | không bị báo sai |
+| # | Lỗi | Ở đâu | Hậu quả | Cách sửa |
+| --- | --- | --- | --- | --- |
+| F1 | Lượt không chấm được hiện **mã lỗi tiếng Anh**: `setHint(fb.reason ?? …)` | ~dòng 368 | Người học thấy "uncertain", "no_hand", "invalid_landmarks" | Đổi sang câu tiếng Việt: uncertain → "Chưa nhận ra chữ, giữ tay yên và rõ hơn rồi thử lại"; no_hand → "Chưa thấy tay trong khung hình"… |
+| F2 | Dòng "**Ưu tiên sửa: orientation — Chỉnh theo gợi ý rồi bấm Chấm**" lấy từ feedback của BE | ~dòng 1081 (`feedback?.priority_errors`) | Tên thành phần tiếng Anh, nhắc bấm nút "Chấm" không còn tồn tại, có lúc lệch với feedback AI | Bỏ dòng này, hoặc lấy từ `aiFeedback` |
+| F3 | Trên camera chỉ hiện `message` chung ("Hình dạng bàn tay của bạn chưa giống mẫu."), **không hiện `hint`** | ~dòng 893–902 | Phần cụ thể nhất (ngón nào, làm gì) chỉ nằm ở panel bên phải | Hiện `aiFeedback.hint` trên camera |
+| F4 | **Cấp 2 (ComparePanel) và cấp 3 (Level3Guide) dùng luật riêng của FE** (`computeDeviations`, `buildFixHints`), không dùng chẩn đoán của AI | ~dòng 915–925, 1124–1136 | Cấp 2/3 có thể nói khác với câu cấp 1 của AI | Cho ComparePanel/Level3Guide nhận `aiFeedback` (`hint`, `highlight_landmarks`, `details`), bỏ chẩn đoán riêng của FE |
+| F5 | Chưa tô ngón sai (`highlight_landmarks`) và chưa hiện `descriptors` | `src/lib/vision.ts` | Người học không thấy sai ở đâu trên tay mình | Vẽ điểm + đoạn nối cùng ngón bằng màu cảnh báo (cách vẽ trong HANDOFF_FEEDBACK.md). Tùy chọn: "Bạn: nắm tay · Mẫu: duỗi cả bốn ngón" |
+| F6 | Cấp 2 trên camera **giống hệt** cấp 1 (cùng `message`) | ~dòng 899 | Người học không thấy feedback "tăng cấp" | Cấp 2 hiện hint + tô ngón (F3, F5) |
+| F7 | Khóa lịch sử `feedback_history_{user}_{item}` không có `feedbackMode` | ~dòng 88 | Đổi Fixed ↔ Adaptive giữa chừng thì dùng chung lịch sử, cấp bị mang sang | Thêm mode vào khóa |
+| F8 | Điểm lượt sai = `30 + confidence × 40`, confidence là độ chắc của **chữ sai** | ~dòng 421 | Làm sai mà classifier càng chắc thì điểm càng cao | Lượt sai dùng điểm cố định hoặc `detection.score` |
+| F9 | J/Z bị ghi là "từ"; gợi ý "dễ nhầm 4/1/9" (model không nhận chữ số); chữ Q dùng nhầm video P (BE `app/seed.py` `MEDIA_BY_LABEL`) | nhiều chỗ | Nhầm lẫn nhỏ | Sửa chữ/dữ liệu |
 
-   Đo: tỷ lệ chỉ đúng thành phần, nói đúng ngón, báo sai oan.
-5. **Nhóm chốt ngưỡng tăng cấp** (module: sai 3 lần; báo cáo: 2; FE mock: 1→2→3) rồi sửa
-   `feedback/feedback_adaptation.py`.
-6. **Cấp 2/3 chưa có nội dung từ AI** (`visual`, `steps` = null). Gợi ý: cấp 2 = khung xương mẫu
-   (trung vị landmark 12 người, `scripts/multisigner_templates.py render`) vẽ chồng lên tay người học;
-   cấp 3 = các bước làm từng phần.
-7. **Merge** `chi/feedback-primary` vào `main` bằng PR khi đã thử xong mục 1–4.
-8. Lỗi nhỏ FE/BE: J/Z bị ghi là "từ"; gợi ý "dễ nhầm 4/1/9" (model không nhận chữ số); chữ "WLASL";
-   chữ Q dùng nhầm video P (BE `app/seed.py` `MEDIA_BY_LABEL`); từ V2 chưa có video.
+### AI (`chi/feedback-primary`)
+
+| # | Lỗi / thiếu | Hậu quả | Hướng làm |
+| --- | --- | --- | --- |
+| A1 | **Cấp 2/3 chưa có nội dung** (`visual`, `steps` = null) | FE phải tự chế nội dung (gây F4) | Cấp 2: trả khung xương mẫu (trung vị landmark 12 người, `multisigner_templates render`) để FE vẽ chồng lên tay người học. Cấp 3: các bước theo `SIGN_HANDSHAPE_TIPS` tách theo ngón |
+| A2 | Quy ước tay phải/trái mới thử 1 lần (tay phải); **chưa thử tay trái** | Người thuận tay trái có thể bị báo sai hướng | Thử B, L, Y bằng tay trái; nếu sai: `AI_TEMPLATE_HANDEDNESS` |
+| A3 | Câu nhắc chưa ổn định với vài cặp: R→U, T→S, S→T, E→S (cặp chỉ có 1 đặc trưng phân biệt) | Câu thay đổi giữa các lượt | Viết câu riêng cho các cặp này (ví dụ T: "kẹp ngón cái giữa ngón trỏ và ngón giữa") |
+| A4 | Ngưỡng J/Z (`ai/motion.py`) chưa kiểm tra trên người thật | J/Z có thể bị chấm sai | Thử J, Z nhiều lần; xem `recognition.motion_details` |
+| A5 | Ngưỡng tăng cấp: module sai **3** lần liên tiếp, báo cáo ghi 2 | Lệch với báo cáo | Nghiên cứu/chốt sau, sửa `feedback/feedback_adaptation.py` |
+| A6 | Chưa có số liệu trên người thật | Báo cáo thiếu bằng chứng HCI | Thêm chế độ ghi log (biến môi trường, ghi landmark + kết quả ra JSONL), rồi thử theo bảng mục 6 |
+
+## 6. Bảng thử feedback (làm sai có chủ ý, ghi lại)
+
+| Luyện | Làm | Câu đúng phải nói |
+| --- | --- | --- |
+| B | tay phải, lòng bàn tay hướng camera, làm đúng | không bị báo "hướng vào người" (kiểm tra A2) |
+| B | tay A | duỗi thẳng 4 ngón |
+| S | tay A | giống chữ A… đưa đầu ngón cái lại gần ngón út |
+| U | tay V | khép ngón trỏ với ngón giữa |
+| V | tay W | gập ngón áp út |
+| H | tay U | xoay bàn tay để các ngón chỉ sang ngang |
+| J | giữ yên hình I | tay gần như đứng yên, hãy vẽ |
+| A, B, L, Y | làm đúng | không bị báo sai |
+
+Đo: tỷ lệ chỉ đúng thành phần, nói đúng ngón, báo sai oan. Lặp lại bằng tay trái.
+
+## 7. Thứ tự đề xuất
+
+1. F1, F2, F3 (nhỏ, sửa nhanh, người học thấy ngay).
+2. Thử bảng mục 6 (kiểm tra A2, A4) trước buổi user test.
+3. F5 + F6: tô ngón sai, cấp 2 khác cấp 1.
+4. A1 rồi F4: cấp 2/3 lấy nội dung từ AI.
+5. A6: ghi log + số liệu người thật cho báo cáo.
+6. Merge `chi/feedback-primary` vào `main` bằng PR; FE sửa trên nhánh riêng rồi PR vào `thuong`.
 
 Chưa làm được và lý do (ghi vào báo cáo phần giới hạn): vị trí so với đầu/ngực (màn chữ cái không có
-landmark thân người); ngưỡng "10 cm" (landmark không có đơn vị thật); DTW cho ký hiệu động (thiếu chuỗi
-mẫu từng từ); từ V2 chỉ biết đúng/sai.
+landmark thân người); ngưỡng "10 cm" (landmark không có đơn vị thật).
 
-
-## 7. Nếu dùng Claude Code để làm tiếp
+## 8. Nếu dùng Claude Code để làm tiếp
 
 Mở thư mục repo, bảo Claude đọc `BAN_GIAO.md` và `HANDOFF_FEEDBACK.md` trước. Quy ước nhóm đã dùng:
 không sửa thẳng code FE/BE của người khác trên `main`; làm trên nhánh riêng rồi PR (FE vào `thuong`,
