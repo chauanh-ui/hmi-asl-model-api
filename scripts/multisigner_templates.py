@@ -378,6 +378,53 @@ def cmd_orient3d_evaluate(args):
     print("SUMMARY " + json.dumps({k: round(float(np.mean(v)), 3) for k, v in rows.items()}))
 
 
+# ---------------------------------------------------------------- skeleton (khung xương Cấp 2)
+def median_skeletons(L, y, s, letters=None):
+    """{chữ: (21,3) trung vị landmark các người, cổ tay ở gốc, đơn vị = chiều dài lòng bàn tay}.
+
+    Chuẩn hoá giống cmd_render: p = L - L[0] rồi chia cho độ dài 2D cổ tay -> gốc ngón trỏ,
+    nên x,y ở FE chỉ cần nhân với chiều dài lòng bàn tay của người học và đặt tại cổ tay
+    của họ (z của MediaPipe chỉ là độ sâu tương đối, giữ lại để log)."""
+    y = np.char.upper(y.astype(str))
+    s = s.astype(str)
+    out = {}
+    for c in letters or STATIC:
+        per_signer = []
+        for sig in sorted(set(s[y == c])):
+            pts = []
+            for k in np.where((y == c) & (s == sig))[0]:
+                p = L[k] - L[k][0]
+                sc = np.linalg.norm(p[9, :2]) or 1
+                pts.append(p / sc)
+            if pts:
+                per_signer.append(np.median(pts, 0))
+        if per_signer:
+            out[str(c)] = np.median(per_signer, 0)
+    return out
+
+
+def cmd_skeleton_build(args):
+    """Khung xương trung vị từng chữ (nội dung Cấp 2) -> npz cho API nạp (AI_SKELETON_DATA)."""
+    parts = [p for p in load_inputs(args.inputs) if p["L"] is not None]
+    skipped = len(args.inputs) - len(parts)
+    if not parts:
+        sys.exit("Không nguồn nào có landmark (L); chạy lại extract cho nguồn cũ")
+    L = np.concatenate([p["L"] for p in parts])
+    y = np.concatenate([p["y"] for p in parts])
+    s = np.concatenate([p["signer"] for p in parts])
+    m = np.isin(y, STATIC)
+    out = median_skeletons(L[m], y[m], s[m], letters=args.letters or STATIC)
+    if not out:
+        sys.exit("Không tạo được khung xương nào từ các nguồn đã cho")
+    labels = sorted(out)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(args.out, labels=np.array(labels),
+                        landmarks=np.stack([out[c] for c in labels]))
+    print(json.dumps({"letters": len(labels),
+                      "signers_per_letter": {c: int(len(set(s[y == c]))) for c in labels},
+                      "skipped_sources_no_landmarks": skipped}, ensure_ascii=False))
+
+
 # ---------------------------------------------------------------- render (kiểm tra bằng mắt)
 def cmd_render(args):
     """Vẽ khung xương trung bình (landmark đã chuẩn hoá) của từng chữ, theo từng người."""
@@ -441,6 +488,8 @@ def main(argv=None):
         p.add_argument("--spread", choices=("std", "mad"), default="std")
     r = sub.add_parser("render"); r.add_argument("--input", required=True); r.add_argument("--out-dir", required=True)
     r.add_argument("--letters", nargs="*")
+    k = sub.add_parser("skeleton-build"); k.add_argument("--inputs", nargs="+", required=True)
+    k.add_argument("--out", required=True); k.add_argument("--letters", nargs="*")
     for name in ("orient3d-build", "orient3d-evaluate"):
         p = sub.add_parser(name); p.add_argument("--inputs", nargs="+", required=True)
         p.add_argument("--min-conf", type=float, default=0.6)
@@ -450,6 +499,7 @@ def main(argv=None):
     global SPREAD
     SPREAD = getattr(args, "spread", SPREAD)
     {"extract": cmd_extract, "build": cmd_build, "evaluate": cmd_evaluate, "render": cmd_render,
+     "skeleton-build": cmd_skeleton_build,
      "orient3d-build": cmd_orient3d_build, "orient3d-evaluate": cmd_orient3d_evaluate}[args.cmd](args)
 
 
