@@ -1,6 +1,6 @@
 # Bàn giao phần HCI Feedback chữ cái, 29/11/2026
 
-Châu Anh phụ trách **phát hiện lỗi và feedback cho màn luyện chữ cái (V1: 24 chữ tĩnh + J, Z)**:
+ Việc cần làm tiếp của **phát hiện lỗi và feedback cho màn luyện chữ cái (V1: 24 chữ tĩnh + J, Z)**:
 phía AI (phát hiện lỗi, sinh feedback, thích ứng cấp) và phía FE (hiển thị). Từ vựng V2 chưa làm.
 
 Đọc theo thứ tự: file này → [HANDOFF_FEEDBACK.md](HANDOFF_FEEDBACK.md) (API, quy tắc, số liệu) →
