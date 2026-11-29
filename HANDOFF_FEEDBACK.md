@@ -43,6 +43,7 @@ Ví dụ: [integration/feedback_example_request.json](integration/feedback_examp
 | `errors[]` | `{type, severity, details}` → gửi nguyên vào BE `errors` |
 | `history` | **Lưu lại**, gửi ở lượt sau |
 | `diagnosis_source` | `feature_templates` (so đặc trưng với mẫu chuẩn) hoặc `classifier_only` (J/Z, thiếu mẫu chuẩn: chỉ biết classifier nhận ra chữ khác) |
+| `suppressed_components` | Thành phần mẫu chuẩn cũng thấy lệch nhưng **không** tính là sai (xem quy tắc 3). Chỉ để log, FE không cần hiển thị |
 | `detection` | JSON gốc của error detection, để log/phân tích |
 | `feedback_version` | Ghi kèm khi lưu để phân tích thí nghiệm |
 
@@ -54,8 +55,40 @@ Ví dụ: [integration/feedback_example_response.json](integration/feedback_exam
    `history` trả lại nguyên vẹn, **không** tính là lượt sai.
 2. Đúng chữ mục tiêu → mọi thành phần `correct` (bỏ qua sai lệch đặc trưng vì phần phát hiện
    lỗi còn báo nhầm).
-3. Sai chữ → thành phần sai lấy từ so sánh đặc trưng (trung vị trên các frame có tay). Nếu không
-   chỉ ra được thành phần nào → mặc định `handshape` (J/Z: `movement` nếu hình tay đã qua).
+3. Sai chữ → so đặc trưng (trung vị trên các frame có tay) với mẫu chuẩn, nhưng **chỉ tính sai một
+   thành phần**: thành phần có đặc trưng lệch nặng nhất (|z| lớn nhất). Thành phần lệch khác vào
+   `suppressed_components`: không cập nhật lịch sử, không tăng cấp, không sinh feedback. Thành phần
+   không lệch tính là `correct`. Nếu không chỉ ra được thành phần nào → mặc định `handshape`
+   (J/Z: `movement` nếu hình tay đã qua).
+
+   Lý do (từ `feedback-l1-v3`): mẫu chuẩn hiện tạo gần như từ một người nên báo nhầm nhiều. Khi
+   chạy thử app (làm chữ B bằng tay chữ A), bản cũ đánh dấu sai cả hình dạng, vị trí và hướng,
+   làm cấp feedback của vị trí và hướng tăng theo dù người học chỉ sai hình dạng. Không dùng điểm
+   thành phần để chọn, vì điểm là trung bình trên số đặc trưng của nhóm (hình dạng 40, hướng 4, vị
+   trí 2): một đặc trưng lệch nhẹ ở nhóm nhỏ làm điểm tụt mạnh hơn một ngón gập sai hẳn.
+
+   Cách chọn thành phần chính: hướng lệch rõ (`strength` ≥ 4) thì báo **hướng trước**, vì hướng
+   sai làm các ngón trông khác đi trên ảnh 2D nên đặc trưng hình dạng cũng lệch theo. Không thì
+   chọn thành phần có `strength` lớn nhất (`strength` = trung bình |z| của 2 đặc trưng lệch nhất,
+   trường mới trong `detection.components`).
+
+### Mẫu chuẩn (từ `feedback-l1-v3`)
+
+`data/error_templates.npz` tạo từ **12 người**: ASL-HG (10 người, Mendeley, CC BY 4.0), grassknoted
+(1 người) và danrasband (1 người), bằng `scripts/multisigner_templates.py`. Mỗi người trọng số như
+nhau; lọc mẫu sai bằng classifier ONNX và đồng thuận giữa các người. Bản cũ (chỉ grassknoted):
+`data/error_templates_grassknoted.npz`.
+
+Đánh giá leave-one-signer-out trên 10 người ASL-HG (tạo mẫu từ 11 người, thử trên người còn lại):
+
+| | Mẫu cũ (1 người) | Mẫu mới (12 người) |
+| --- | --- | --- |
+| Làm đúng mà vẫn bị báo lệch | 99% | 61% |
+| Chỉ đúng lỗi hình dạng (cặp A/S, M/N, U/V…) | 97% | 98% |
+| Chỉ đúng lỗi hướng (cặp H/U, K/P, G/Q) | 80% | 71% |
+
+Hai dòng dưới dùng cùng quy tắc chọn thành phần ở trên. Giới hạn: người tham gia ASL-HG không
+được ghi là người thành thạo ASL; đặc trưng tính trên ảnh 2D.
 
 ## Ví dụ gọi từ FE
 

@@ -140,12 +140,21 @@ Dùng Python của môi trường đã cài: `.venv` hoặc `%USERPROFILE%\.cach
 
 ## Tạo lại mẫu chuẩn
 
+Mẫu chuẩn hiện tại lấy từ **12 người**, mỗi người trọng số như nhau
+([scripts/multisigner_templates.py](scripts/multisigner_templates.py)):
+
 ```powershell
-python -m scripts.build_error_templates --data <thư mục asl_alphabet_train> --out data/error_templates.npz --per-class 500
+# 1. Trích landmark (môi trường có mediapipe + opencv)
+python -m scripts.multisigner_templates extract --images <ASL-HG/raw> --source aslhg --signer-regex "^(P\d+)_" --out aslhg.features.npz
+# 2. Tạo mẫu chuẩn (môi trường API)
+python -m scripts.multisigner_templates build --inputs aslhg.features.npz <grassknoted>.features.npz --out data/error_templates.npz
+# 3. Đánh giá leave-one-signer-out, so với mẫu cũ
+python -m scripts.multisigner_templates evaluate --inputs ... --baseline data/error_templates_grassknoted.npz
 ```
 
-Dataset: [ASL Alphabet (Kaggle, grassknoted)](https://www.kaggle.com/datasets/grassknoted/asl-alphabet).
-Script này cần thêm `mediapipe` (chỉ dùng để chạy script, server không cần).
+Kết quả đánh giá và cách lọc mẫu: [HANDOFF_FEEDBACK.md](HANDOFF_FEEDBACK.md#mẫu-chuẩn-từ-feedback-l1-v3).
+Bản cũ chỉ từ grassknoted: `data/error_templates_grassknoted.npz` (tạo bằng `scripts/build_error_templates.py`).
+Các script trích landmark cần thêm `mediapipe` (server không cần).
 
 ## Tài liệu bàn giao
 
@@ -155,8 +164,8 @@ Script này cần thêm `mediapipe` (chỉ dùng để chạy script, server kh�
 
 ## Giới hạn
 
-- **Phát hiện lỗi còn báo nhầm nhiều.** Mẫu chuẩn được tạo gần như từ một người. Khi thử
-  trên tay người khác, tỷ lệ báo nhầm cao. Vì vậy `/feedback` chỉ dùng kết quả này khi
+- **Phát hiện lỗi còn báo nhầm nhiều.** Với mẫu chuẩn 12 người, tay người mới (leave-one-signer-out)
+  làm đúng vẫn bị báo lệch ở 61% lượt (mẫu cũ một người: 99%). Vì vậy `/feedback` chỉ dùng kết quả này khi
   classifier đã xác định lượt thử là sai, và `capabilities.error_diagnosis` vẫn là `false`.
 - **Feedback Cấp 2/3** chưa có nội dung từ AI (`visual` và `steps` là `null`). FE tự hiển thị phần trực quan.
 - **Đặc trưng vị trí** được tính sau khi chuẩn hóa theo khung bao bàn tay, chưa phản ánh vị trí tay trong khung hình.
@@ -170,7 +179,7 @@ Script này cần thêm `mediapipe` (chỉ dùng để chạy script, server kh�
 | --- | --- | --- |
 | CNN chữ cái (ONNX) | [punpuniacitizen/MediaPipe-ASL-sign-language-recognition](https://github.com/punpuniacitizen/MediaPipe-ASL-sign-language-recognition), ghim commit `45ff2c0` | MIT |
 | Model từ GestureSign | Shashank Yadav, huấn luyện trên dataset `asl-signs` (top-1 ≈ 72% trên tập test theo `model-meta.json`) | MIT |
-| Mẫu chuẩn phát hiện lỗi | Trích từ ASL Alphabet (Kaggle, grassknoted) | Theo điều khoản dataset |
+| Mẫu chuẩn phát hiện lỗi | Trích landmark từ [ASL-HG](https://data.mendeley.com/datasets/j4y5w2c8w9/1) (10 người; DOI 10.17632/j4y5w2c8w9.1), ASL Alphabet (Kaggle, grassknoted) và ASL Alphabet Test (danrasband). Chỉ lưu thống kê đặc trưng, không lưu ảnh | ASL-HG: CC BY 4.0; còn lại theo điều khoản dataset |
 
 Các file model được kiểm tra bằng sha256 trong `manifest.json` khi khởi động. **Không sửa
 hay format lại** các file trong `models/`, nếu không service sẽ không khởi động.
