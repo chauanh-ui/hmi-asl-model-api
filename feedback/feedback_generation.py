@@ -83,6 +83,28 @@ SIGN_HANDSHAPE_TIPS = {
     "Z": "Chỉ duỗi ngón trỏ, các ngón khác nắm lại, rồi dùng đầu ngón trỏ vẽ chữ Z.",
 }
 
+# Câu cố định cho các cặp chữ chỉ có 1 đặc trưng phân biệt (R→U, T→S, S→T, E→S):
+# gom theo ngón không ổn định giữa các tay (thử 40 tay ASL-HG), nên nói thẳng chỗ hai
+# chữ khác nhau. Key = (classifier nhận ra, chữ mục tiêu); fingers = ngón liên quan.
+PAIR_HINTS = {
+    ("R", "U"): {
+        "hint": "Hãy duỗi thẳng ngón trỏ và ngón giữa, khép sát nhau và không bắt chéo ngón giữa.",
+        "fingers": ("index", "middle"),
+    },
+    ("T", "S"): {
+        "hint": "Hãy vắt ngón cái ra trước, đè lên mặt các ngón đã nắm lại, thay vì kẹp ngón cái giữa ngón trỏ và ngón giữa.",
+        "fingers": ("thumb", "index", "middle"),
+    },
+    ("S", "T"): {
+        "hint": "Hãy kẹp ngón cái vào giữa ngón trỏ và ngón giữa, thay vì vắt ngón cái ngang trước các ngón.",
+        "fingers": ("thumb", "index", "middle"),
+    },
+    ("E", "S"): {
+        "hint": "Hãy nắm các ngón sát lại và vắt ngón cái ngang phía trước các ngón.",
+        "fingers": ("thumb", "index", "middle", "ring", "pinky"),
+    },
+}
+
 FINGER_NAMES = {
     "thumb": "ngón cái",
     "index": "ngón trỏ",
@@ -426,6 +448,12 @@ def build_hint_details(component, error_info=None, target=None):
     """Trả về (hint, source, fingers). fingers: các ngón được nhắc (chỉ với H)."""
     deviations = (error_info or {}).get("deviations") or []
     if component == "H":
+        # Cặp 1 đặc trưng phân biệt: câu cố định ổn định hơn gom theo ngón.
+        pair = PAIR_HINTS.get(
+            ((error_info or {}).get("similar_label") or "", (target or "").upper())
+        )
+        if pair:
+            return pair["hint"], "pair_library", set(pair["fingers"])
         aggregated = None
         focus = set((error_info or {}).get("focus_features") or ())
         if focus:
@@ -488,7 +516,8 @@ def generate_feedback(component, level, error_info=None, target=None, version="V
         # Tô các điểm này trên khung xương tay người học. Hình dạng: các ngón được
         # nhắc trong hint; hướng: lòng bàn tay; vị trí: cổ tay. Rỗng khi hint chung.
         "highlight_landmarks": (
-            highlight_landmarks(component, fingers, target) if hint_source == "deviation" else []
+            highlight_landmarks(component, fingers, target)
+            if hint_source in ("deviation", "pair_library") else []
         ),
         # Cấp 2/3 điền sau bằng attach_level2_3 (cần khung xương mẫu, xem main.py).
         "visual": None,

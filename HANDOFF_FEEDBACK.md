@@ -171,12 +171,20 @@ Thử trên tay thật của ASL-HG (40 tay mỗi cặp, mẫu chuẩn 12 ngư�
 Cặp còn yếu (câu không ổn định giữa các tay): S→A, R→U, T→S. Với 1 đặc trưng lệch, câu giữ như
 bản cũ. Hướng và vị trí vẫn dùng đặc trưng lệch nhất. `details` vẫn là đặc trưng lệch nhất.
 
+**Câu cố định cho cặp 1 đặc trưng (`PAIR_HINTS`).** R→U, T→S, S→T, E→S chỉ khác nhau 1 đặc trưng
+nên gom theo ngón cho câu thay đổi giữa các tay. Khi classifier nhận ra đúng chữ kia của cặp
+(≥ 0.6, tức `similar_sign` có giá trị), hint là câu viết sẵn trong `PAIR_HINTS`
+(`feedback/feedback_generation.py`) nói thẳng chỗ hai chữ khác nhau, ví dụ người học làm chữ T mà
+mục tiêu là S: "Hãy vắt ngón cái ra trước, đè lên mặt các ngón đã nắm lại, thay vì kẹp ngón cái
+giữa ngón trỏ và ngón giữa." `hint_source` của câu này là `pair_library`; `highlight_landmarks`
+vẫn có (ngón liên quan trong bảng). Cặp khác bảng giữ hành vi cũ.
+
 `highlight_landmarks`: chỉ số landmark MediaPipe Hands (0 = cổ tay, ngón cái 1–4, trỏ 5–8, giữa
 9–12, áp út 13–16, út 17–20) để FE **tô trên khung xương tay người học** ngay trong camera:
 
 - hình dạng: các ngón được nhắc trong `hint` (ví dụ A→B: 5–20; A→S: ngón cái + giữa, áp út, út);
 - hướng: lòng bàn tay `[0, 1, 5, 9, 13, 17]`; vị trí: cổ tay `[0]`;
-- rỗng khi `hint_source` không phải `deviation` (gợi ý chung, không biết ngón nào).
+- rỗng khi `hint_source` không phải `deviation` hoặc `pair_library` (gợi ý chung, không biết ngón nào).
 
 Cách vẽ ở FE: lấy landmarks của frame đang hiển thị (cùng tay đã gửi AI), vẽ các điểm trong
 `highlight_landmarks` và các đoạn nối giữa hai điểm liền nhau cùng ngón (ví dụ 5–6, 6–7, 7–8)

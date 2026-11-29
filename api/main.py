@@ -666,7 +666,7 @@ class FeedbackItem(BaseModel):
     level: int = Field(ge=1, le=3)
     message: str
     hint: str
-    hint_source: Literal["deviation", "sign_library", "generic"]
+    hint_source: Literal["deviation", "pair_library", "sign_library", "generic"]
     details: dict | None = None
     visual: dict | None = None
     steps: list | None = None
@@ -935,6 +935,10 @@ def feedback(payload: FeedbackRequest):
     focus = pair_features(target, looks_like["label"]) if looks_like else frozenset()
     if focus and detection and not detection.get("errors"):
         detection["components"]["handshape"]["focus_features"] = sorted(focus)
+    # Cặp chữ yếu (PAIR_HINTS): câu cố định theo chữ classifier nhìn thấy, kể cả khi
+    # cặp không đủ 2 đặc trưng để có focus_features.
+    if looks_like and detection and not detection.get("errors"):
+        detection["components"]["handshape"]["similar_label"] = looks_like["label"]
     feedback_detection = detection if source == "feature_templates" else None
     if dynamic:
         # J/Z: số đo quỹ đạo để gợi ý chuyển động cụ thể (movement_hint).
