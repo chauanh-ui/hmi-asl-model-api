@@ -41,8 +41,9 @@ File chính phía AI:
 | `errors/orientation3d.py` | Hướng 3D, lật tay trái |
 | `errors/pair_features.py` | Đặc trưng phân biệt cặp chữ dễ nhầm (A/S, U/V…) |
 | `features/descriptors.py` | Mô tả dễ đọc 4 thành phần (ngón 0/1, hysteresis, chuyển động) |
-| `scripts/multisigner_templates.py` | Tạo lại + đánh giá mẫu chuẩn (`build`, `evaluate`, `orient3d-*`, `render`) |
+| `scripts/multisigner_templates.py` | Tạo lại + đánh giá mẫu chuẩn (`build`, `evaluate`, `orient3d-*`, `render`, `skeleton-build`) |
 | `data/error_templates.npz`, `data/orientation3d_templates.npz` | Mẫu chuẩn đang dùng |
+| `data/reference_skeletons.npz` | Khung xương mẫu 11 người cho `visual` Cấp 2 (tạo lại: `multisigner_templates skeleton-build`) |
 | `data/features/*.features.npz` | Đặc trưng đã trích của ASL-HG (10 người), danrasband, grassknoted: tạo lại/đánh giá mẫu không cần tải ảnh |
 
 ## 3. Chạy và kiểm tra
@@ -101,12 +102,12 @@ Số liệu đều đo trên ảnh chụp sẵn (ASL-HG...), **chưa đo trên n
 
 | # | Lỗi / thiếu | Hậu quả | Hướng làm |
 | --- | --- | --- | --- |
-| A1 | **Cấp 2/3 chưa có nội dung** (`visual`, `steps` = null) | FE phải tự chế nội dung (gây F4) | Cấp 2: trả khung xương mẫu (trung vị landmark 12 người, `multisigner_templates render`) để FE vẽ chồng lên tay người học. Cấp 3: các bước theo `SIGN_HANDSHAPE_TIPS` tách theo ngón |
+| A1 | **Cấp 2/3 chưa có nội dung** (`visual`, `steps` = null) | FE phải tự chế nội dung (gây F4) | **Đã làm**: Cấp 2 trả khung xương mẫu trung vị 11 người (`data/reference_skeletons.npz`, env `AI_SKELETON_DATA`; J/Z không có); Cấp 3 trả `steps` từ `SIGN_HANDSHAPE_TIPS` + hint tách theo câu. FE còn phải bỏ chẩn đoán riêng (F4) |
 | A2 | Quy ước tay phải/trái mới thử 1 lần (tay phải); **chưa thử tay trái** | Người thuận tay trái có thể bị báo sai hướng | Thử B, L, Y bằng tay trái; nếu sai: `AI_TEMPLATE_HANDEDNESS` |
-| A3 | Câu nhắc chưa ổn định với vài cặp: R→U, T→S, S→T, E→S (cặp chỉ có 1 đặc trưng phân biệt) | Câu thay đổi giữa các lượt | Viết câu riêng cho các cặp này (ví dụ T: "kẹp ngón cái giữa ngón trỏ và ngón giữa") |
+| A3 | Câu nhắc chưa ổn định với vài cặp: R→U, T→S, S→T, E→S (cặp chỉ có 1 đặc trưng phân biệt) | Câu thay đổi giữa các lượt | **Đã làm**: câu cố định trong `PAIR_HINTS` (`feedback/feedback_generation.py`), `hint_source = pair_library`, vẫn tô ngón liên quan |
 | A4 | Ngưỡng J/Z (`ai/motion.py`) chưa kiểm tra trên người thật | J/Z có thể bị chấm sai | Thử J, Z nhiều lần; xem `recognition.motion_details` |
-| A5 | Ngưỡng tăng cấp: module sai **3** lần liên tiếp, báo cáo ghi 2 | Lệch với báo cáo | Nghiên cứu/chốt sau, sửa `feedback/feedback_adaptation.py` |
-| A6 | Chưa có số liệu trên người thật | Báo cáo thiếu bằng chứng HCI | Thêm chế độ ghi log (biến môi trường, ghi landmark + kết quả ra JSONL), rồi thử theo bảng mục 6 |
+| A5 | Ngưỡng tăng cấp: module sai **3** lần liên tiếp, báo cáo ghi 2 | Lệch với báo cáo | **Đã chốt (29/11): giữ 3 lần sai liên tiếp** (`feedback/feedback_adaptation.py` `WRONG_THRESHOLD`), sửa lại báo cáo; FE mock 1→2→3 cần chỉnh |
+| A6 | Chưa có số liệu trên người thật | Báo cáo thiếu bằng chứng HCI | **Đã làm chế độ log**: đặt `AI_FEEDBACK_LOG=<file>` ghi mỗi lượt một dòng JSONL (landmark trung vị + kết quả); chưa chạy thử theo bảng mục 6 |
 
 ## 6. Bảng thử feedback (làm sai có chủ ý, ghi lại)
 
@@ -127,9 +128,9 @@ Số liệu đều đo trên ảnh chụp sẵn (ASL-HG...), **chưa đo trên n
 
 1. F1, F2, F3 (nhỏ, sửa nhanh, người học thấy ngay).
 2. Thử bảng mục 6 (kiểm tra A2, A4) trước buổi user test.
-3. F5 + F6: tô ngón sai, cấp 2 khác cấp 1.
-4. A1 rồi F4: cấp 2/3 lấy nội dung từ AI.
-5. A6: ghi log + số liệu người thật cho báo cáo.
+3. F5 + F6: tô ngón sai, cấp 2 khác cấp 1 (AI đã trả đủ `highlight_landmarks`, `visual`, `steps`).
+4. ~~A1 rồi F4~~: A1 đã làm — FE còn F4: ComparePanel/Level3Guide lấy `aiFeedback` thay chẩn đoán riêng.
+5. ~~A6 (chế độ log)~~ đã làm; còn thu số liệu người thật: bật `AI_FEEDBACK_LOG` khi thử bảng mục 6.
 6. Merge `chi/feedback-primary` vào `main` bằng PR; FE sửa trên nhánh riêng rồi PR vào `thuong`.
 
 Chưa làm được và lý do (ghi vào báo cáo phần giới hạn): vị trí so với đầu/ngực (màn chữ cái không có

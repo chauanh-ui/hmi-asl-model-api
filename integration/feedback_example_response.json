@@ -336,7 +336,30 @@
             "z_score": 2.04
           }
         ],
-        "strength": 48.47
+        "strength": 48.47,
+        "fingers": {
+          "thumb": {
+            "score": 25.0,
+            "max_abs_z": 12.97
+          },
+          "index": {
+            "score": 16.3,
+            "max_abs_z": 48.8
+          },
+          "middle": {
+            "score": 42.9,
+            "max_abs_z": 12.97
+          },
+          "ring": {
+            "score": 46.1,
+            "max_abs_z": 11.8
+          },
+          "pinky": {
+            "score": 35.0,
+            "max_abs_z": 8.36
+          }
+        },
+        "similar_label": "A"
       },
       "orientation": {
         "score": 32.4,

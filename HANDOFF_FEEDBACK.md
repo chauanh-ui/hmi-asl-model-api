@@ -49,7 +49,9 @@ Ví dụ: [integration/feedback_example_request.json](integration/feedback_examp
 | `descriptors` | Mô tả dễ đọc 4 thành phần, **không dùng để chấm** (xem "Mô tả 4 thành phần") |
 | `feedback_version` | Ghi kèm khi lưu để phân tích thí nghiệm |
 
-Ví dụ: [integration/feedback_example_response.json](integration/feedback_example_response.json).
+Ví dụ: [integration/feedback_example_response.json](integration/feedback_example_response.json)
+(lượt đầu nên Cấp 1: `visual`/`steps` = `null`; ở `adaptive`, lượt sai thứ 3 mới có `visual`,
+lượt sai thứ 6 có `steps` — xem hai mục dưới).
 
 ### Quy tắc chấm
 

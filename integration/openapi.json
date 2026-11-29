@@ -770,6 +770,7 @@
             "type": "string",
             "enum": [
               "deviation",
+              "pair_library",
               "sign_library",
               "generic"
             ],
