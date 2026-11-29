@@ -60,6 +60,47 @@ def load_templates(path):
     }
 
 
+def load_threshold_templates(path):
+    """Load per-label feature templates and tolerances from ASL_Hg_templates.npz."""
+    with np.load(path, allow_pickle=False) as data:
+        required = {"letters", "templates", "thresholds", "feature_names"}
+        missing = required - set(data.files)
+        if missing:
+            raise ValueError(
+                f"Threshold template file is missing arrays: {', '.join(sorted(missing))}"
+            )
+        labels = data["letters"].astype(str)
+        templates = np.asarray(data["templates"], dtype=float)
+        thresholds = np.asarray(data["thresholds"], dtype=float)
+        feature_names = data["feature_names"].astype(str)
+
+    expected_names = np.asarray(
+        [FEATURES[index]["feature"] for index in range(FEATURE_COUNT)], dtype=str
+    )
+    if labels.ndim != 1 or len(labels) == 0 or len(set(labels.tolist())) != len(labels):
+        raise ValueError("Threshold template letters must be a non-empty unique vector")
+    expected_shape = (len(labels), FEATURE_COUNT)
+    if templates.shape != expected_shape or thresholds.shape != expected_shape:
+        raise ValueError(
+            f"templates/thresholds must have shape {expected_shape}"
+        )
+    if feature_names.shape != (FEATURE_COUNT,) or not np.array_equal(
+        feature_names, expected_names
+    ):
+        raise ValueError("Threshold template feature order does not match this detector")
+    if (
+        not np.isfinite(templates).all()
+        or not np.isfinite(thresholds).all()
+        or (thresholds <= 0).any()
+    ):
+        raise ValueError("Threshold template file contains invalid values")
+
+    return {
+        str(label): (template.copy(), threshold.copy())
+        for label, template, threshold in zip(labels, templates, thresholds)
+    }
+
+
 def _score(z):
     """z: vector z-score của 1 nhóm -> điểm 0-100."""
     rmse = np.sqrt(np.mean(np.clip(np.abs(z), 0, 4) ** 2))

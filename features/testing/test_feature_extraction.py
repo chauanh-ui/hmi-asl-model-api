@@ -30,7 +30,7 @@ class StaticPhonologicalFeatureTests(unittest.TestCase):
         for i, value in enumerate(features):
             print(f"Feature [{i:02d}]: {value:.6f}")
 
-        self.assertEqual(features.shape, (46,))
+        self.assertEqual(features.shape, (44,))
         self.assertTrue(np.isfinite(features).all())
 
         xy = self.landmarks[:, :2]
@@ -43,7 +43,6 @@ class StaticPhonologicalFeatureTests(unittest.TestCase):
                 fe.calc_angles_per_frame(frame)[0],
                 fe.calc_distance_per_frame(frame)[0],
                 fe.calc_hand_orientation_2d(frame)[0],
-                xy[0],
             ]
         )
 
@@ -84,7 +83,7 @@ class StaticPhonologicalFeatureTests(unittest.TestCase):
         )
         np.testing.assert_allclose(features, expected)
 
-    def test_preprocess_then_extract_returns_the_46_feature_vector(self):
+    def test_preprocess_then_extract_returns_the_44_feature_vector(self):
         normalized_landmarks = fe.preprocess_hand(
             self.landmarks, self.width, self.height
         )
@@ -94,7 +93,7 @@ class StaticPhonologicalFeatureTests(unittest.TestCase):
         )
 
         self.assertEqual(normalized_landmarks.shape, (21, 2))
-        self.assertEqual(features.shape, (46,))
+        self.assertEqual(features.shape, (44,))
         self.assertTrue(np.isfinite(features).all())
         np.testing.assert_allclose(features[:44], raw_features[:44], atol=1e-6)
 

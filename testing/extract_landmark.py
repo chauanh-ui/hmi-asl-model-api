@@ -15,6 +15,8 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
+from features.feature_extraction import canonicalize_handedness
+
 
 IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".webp"}
 IMAGE_NAME_PATTERN = re.compile(r"^(?P<person>[^_]+)_(?P<letter>[A-Z])_(?P<image>.+)$")
@@ -31,23 +33,13 @@ def parse_image_metadata(image_path, letter):
 
 def normalize_landmarks(landmarks, handedness, canonical_handedness="Right"):
     """Move the wrist to zero, scale by wrist-to-middle-MCP distance, and mirror."""
-    points = np.asarray(landmarks, dtype=np.float32)
-    if points.shape != (21, 3) or not np.isfinite(points).all():
-        raise ValueError("landmarks_must_be_finite_21_by_3")
-    if handedness not in ("Left", "Right"):
-        raise ValueError("handedness_must_be_Left_or_Right")
-    if canonical_handedness not in ("Left", "Right"):
-        raise ValueError("canonical_handedness_must_be_Left_or_Right")
-
-    points = points.copy()
-    points -= points[0]
+    points = canonicalize_handedness(
+        landmarks, handedness, canonical_handedness=canonical_handedness
+    )
     scale = float(np.linalg.norm(points[9, :2]))
     if not np.isfinite(scale) or scale <= 1e-6:
         raise ValueError("invalid_wrist_to_middle_mcp_distance")
     points /= scale
-
-    if handedness != canonical_handedness:
-        points[:, 0] *= -1
     return points
 
 

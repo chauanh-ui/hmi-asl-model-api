@@ -523,6 +523,22 @@
             "title": "Coordinate Space",
             "default": "mediapipe_image_normalized_v1"
           },
+          "handedness": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Left",
+                  "Right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MediaPipe hand-side label; required when landmarks are present.",
+            "title": "Handedness"
+          },
           "mirrored": {
             "type": "boolean",
             "const": false,

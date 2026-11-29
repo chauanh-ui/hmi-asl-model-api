@@ -110,5 +110,6 @@
   "image_width": 200,
   "image_height": 200,
   "coordinate_space": "mediapipe_image_normalized_v1",
+  "handedness": "Left",
   "mirrored": false
 }

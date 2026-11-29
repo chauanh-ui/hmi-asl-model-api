@@ -43,6 +43,32 @@ def preprocess_hand(hand_landmarks, frame_width, frame_height):
     return norm_points
 
 
+def canonicalize_handedness(landmarks, handedness, canonical_handedness="Right"):
+    """Mirror landmarks into a shared hand orientation and centre them at the wrist."""
+    points = np.asarray(landmarks, dtype=np.float32)
+    if points.shape != (21, 3) or not np.isfinite(points).all():
+        raise ValueError("landmarks must be a finite (21, 3) array")
+    if handedness not in ("Left", "Right"):
+        raise ValueError("handedness must be Left or Right")
+    if canonical_handedness not in ("Left", "Right"):
+        raise ValueError("canonical_handedness must be Left or Right")
+
+    points = points.copy()
+    points -= points[0]
+    if handedness != canonical_handedness:
+        points[:, 0] *= -1
+    return points
+
+
+def extract_static_features_from_landmarks(
+    landmarks, frame_width, frame_height, handedness
+):
+    """Canonicalize image-space landmarks and extract the 44 static error features."""
+    points = canonicalize_handedness(landmarks, handedness)
+    normalized_landmarks = preprocess_hand(points, frame_width, frame_height)
+    return extract_static_phonological_features(normalized_landmarks)
+
+
 def get_distance(x1, y1, x2, y2):
     return math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2)
 
@@ -325,7 +351,7 @@ def get_location_features(payload):  # bỏ
 def extract_static_phonological_features(
     landmarks, frame_width=None, frame_height=None, is_left=False
 ):
-    """Extract 46 features from preprocessed (21, 2) or raw (21, 3) landmarks.
+    """Extract 44 features from preprocessed (21, 2) or raw (21, 3) landmarks.
 
     Raw landmarks require frame dimensions. Preprocessed landmarks are already
     centred and scaled, so their coordinates are used directly.

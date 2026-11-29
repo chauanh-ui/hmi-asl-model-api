@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from errors.error_detection_static import (
     FEATURE_COUNT,
     load_templates,
+    load_threshold_templates,
     main as detect_feature_errors,
 )
 from features import feature_extraction as fe
@@ -42,7 +43,17 @@ class LandmarkRequest(BaseModel):  # nhận diện tư thế tĩnh
     coordinate_space: Literal["mediapipe_image_normalized_v1"] = (
         "mediapipe_image_normalized_v1"
     )
+    handedness: Literal["Left", "Right"] | None = Field(
+        default=None,
+        description="MediaPipe hand-side label; required when landmarks are present.",
+    )
     mirrored: Literal[False] = False
+
+    @model_validator(mode="after")
+    def require_handedness_for_landmarks(self):
+        if self.landmarks is not None and self.handedness is None:
+            raise ValueError("handedness is required when landmarks are provided")
+        return self
 
 
 class Candidate(BaseModel):
@@ -194,8 +205,11 @@ class Engine:  # khởi tạo mô hình nhận diện chữ cái bằng o
         if payload.landmarks is None:
             return self.result(target, "no_hand", start)
         try:
+            canonical_landmarks = fe.canonicalize_handedness(
+                payload.landmarks, payload.handedness
+            )
             feature = self.feature_builder(
-                payload.landmarks, payload.image_width, payload.image_height
+                canonical_landmarks, payload.image_width, payload.image_height
             )
         except ValueError:
             return self.result(target, "invalid_landmarks", start)
@@ -301,16 +315,17 @@ class Engine:  # khởi tạo mô hình nhận diện chữ cái bằng o
 
 # sửa thêm 3 hàm dưới đi từ file feature extraction
 class Features:
+    @staticmethod
     def feature_extract(payload: LandmarkRequest):
         if payload.landmarks is None:
             return np.full(FEATURE_COUNT, np.nan, dtype=float)
         try:
-            normalized_landmarks = fe.preprocess_hand(
+            return fe.extract_static_features_from_landmarks(
                 payload.landmarks,
                 payload.image_width,
                 payload.image_height,
+                payload.handedness,
             )
-            return fe.extract_static_phonological_features(normalized_landmarks)
         except ValueError as exc:
             raise HTTPException(
                 status_code=422,
@@ -322,7 +337,16 @@ class Error:
     @staticmethod
     @lru_cache(maxsize=4)
     def _load_templates(path, modified_time_ns):
-        return load_templates(path)
+        with np.load(path, allow_pickle=False) as data:
+            threshold_format = {
+                "letters",
+                "templates",
+                "thresholds",
+                "feature_names",
+            }.issubset(data.files)
+        if threshold_format:
+            return "thresholds", load_threshold_templates(path)
+        return "mean_std", load_templates(path)
 
     @staticmethod
     def error_detection(features, target):
@@ -336,7 +360,7 @@ class Error:
                 "errors": ["no_hand"],
             }
 
-        template_path = os.environ.get("AI_ERROR_TEMPLATE_DATA")
+        template_path = os.environ.get("AI_ERROR_TEMPLATE_DATA")  # là cái méo gì v
         if not template_path:
             raise HTTPException(
                 status_code=503,
@@ -357,7 +381,7 @@ class Error:
             )
 
         try:
-            templates = Error._load_templates(
+            template_format, templates = Error._load_templates(
                 str(path.resolve()), path.stat().st_mtime_ns
             )
         except ValueError as exc:
@@ -366,7 +390,16 @@ class Error:
                 detail={"code": "invalid_template_data", "message": str(exc)},
             ) from exc
 
+        target = target.strip().upper()
         try:
+            if template_format == "thresholds":
+                template, thresholds = templates[target]
+                return detect_feature_errors(
+                    features,
+                    target,
+                    {target: template},
+                    thresholds=thresholds,
+                )
             return detect_feature_errors(features, target, templates)
         except KeyError as exc:
             raise HTTPException(
@@ -459,6 +492,7 @@ def capabilities():  # trả về thông tin cho FE/BE biết service này h�
         "input_types": ["landmarks", "attempt_frames"],
         "coordinate_space": "mediapipe_image_normalized_v1",
         "mirrored": False,
+        "handedness_required_for_static_landmarks": True,
         "feature_version": engine.feature_version,
         "model_version": engine.version,
         "model_provider": engine.provider,
