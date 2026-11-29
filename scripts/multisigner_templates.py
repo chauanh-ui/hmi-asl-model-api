@@ -10,6 +10,10 @@ Ba bước (chạy riêng vì cần hai môi trường khác nhau):
            --out data/error_templates.npz
 3. evaluate (môi trường API): giữ lại một người để thử (leave-one-signer-out), so với mẫu cũ.
        python -m scripts.multisigner_templates evaluate --inputs ... --baseline data/error_templates.npz
+4. orient3d-build / orient3d-evaluate: mẫu hướng 3D (errors/orientation3d.py) từ nguồn đầu
+   tiên có landmark (ASL-HG), và so luật chấm hướng 3D với luật z-score 2D.
+       python -m scripts.multisigner_templates orient3d-build --inputs aslhg.features.npz            --out data/orientation3d_templates.npz
+       python -m scripts.multisigner_templates orient3d-evaluate --inputs aslhg.features.npz            danras.features.npz grass.features.npz
 
 Vì sao trọng số theo người: grassknoted có 200-480 ảnh mỗi chữ nhưng của một người. Gộp
 thẳng ảnh thì mẫu chuẩn vẫn bị người đó chi phối và độ lệch chuẩn quá hẹp (khác biệt bình
@@ -269,6 +273,96 @@ def cmd_evaluate(args):
         Path(args.report).write_text(json.dumps({"summary": summary, "rows": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+# ---------------------------------------------------------------- hướng 3D
+def _orient_source(parts):
+    """Nguồn đầu tiên (ASL-HG): mọi ảnh cùng một tay (MediaPipe gán "Left" cho 959/960 ảnh thử)."""
+    first = parts[0]
+    if first["L"] is None:
+        sys.exit("Nguồn đầu tiên phải có landmark (L, WH)")
+    keep = first["keep_clf"] & np.isin(first["y"], STATIC)
+    return first, keep
+
+
+def cmd_orient3d_build(args):
+    from errors import orientation3d as o3
+
+    first, keep = _orient_source(classifier_filter(load_inputs(args.inputs[:1]), args.min_conf))
+    idx = np.where(keep)[0]
+    tpl = o3.build_templates(first["L"][idx], first["WH"][idx], first["y"][idx], first["signer"][idx])
+    o3.save_templates(args.out, tpl)
+    print(json.dumps({c: {"palm": o3.palm_label(t["normal"]), "fingers": o3.finger_label(t["up"]),
+                          "thr_normal": round(t["thr_normal"], 1), "thr_up": round(t["thr_up"], 1)}
+                      for c, t in tpl.items()}, ensure_ascii=False, indent=1))
+
+
+def cmd_orient3d_evaluate(args):
+    """LOSO trên từng người của nguồn đầu tiên: báo nhầm hướng trên mẫu đúng, và chỉ đúng
+    thành phần ở KNOWN_PAIRS, luật 2D (z-score) vs luật 3D với vài ngưỡng excess."""
+    import copy
+
+    import feedback.feedback_generation as fg
+    from errors import orientation3d as o3
+
+    parts = classifier_filter(load_inputs(args.inputs), args.min_conf)
+    first, keep = _orient_source(parts)
+    others = [(p, p["keep_clf"] & np.isin(p["y"], STATIC)) for p in parts[1:]]
+    axes = []
+    for points, (w, h) in zip(first["L"], first["WH"]):
+        try:
+            axes.append(o3.palm_axes(points, w, h))
+        except ValueError:
+            axes.append(None)
+    ratios = [1.0, 1.5, 2.0]
+
+    def primary(det, ratio):
+        det = copy.deepcopy(det)
+        if ratio is None:
+            det["components"]["orientation"].pop("angle_3d", None)
+        else:
+            fg.ORIENTATION_FIRST_EXCESS = ratio
+        res, _ = fg.primary_component_results(det)
+        wrong = [c for c, ok in res.items() if not ok]
+        return wrong[0] if wrong else None
+
+    rows = defaultdict(list)
+    saved = fg.ORIENTATION_FIRST_EXCESS
+    for signer in sorted(set(first["signer"][keep])):
+        test, train = keep & (first["signer"] == signer), keep & (first["signer"] != signer)
+        X = np.concatenate([first["X"][train]] + [p["X"][m] for p, m in others])
+        y = np.concatenate([first["y"][train]] + [p["y"][m] for p, m in others])
+        s = np.concatenate([first["signer"][train]] + [p["signer"][m] for p, m in others])
+        tpl, _ = build(X, y, s)
+        ti = np.where(train)[0]
+        o3t = o3.build_templates(first["L"][ti], first["WH"][ti], first["y"][ti], first["signer"][ti])
+        idx = [i for i in np.where(test)[0] if axes[i] is not None]
+
+        def det_for(i, target):
+            det = detect_errors(first["X"][i], target, tpl)
+            det["components"]["orientation"]["angle_3d"] = o3.compare(axes[i], o3t[target])
+            return det
+
+        old, new = [], []
+        for i in idx:
+            comp = det_for(i, first["y"][i])["components"]["orientation"]
+            old.append(bool(comp["deviations"]))
+            new.append(not comp["angle_3d"]["accepted"])
+        rows["false_alarm_O_2d"].append(np.mean(old))
+        rows["false_alarm_O_3d"].append(np.mean(new))
+        hits = defaultdict(list)
+        for comp, pairs in KNOWN_PAIRS.items():
+            for a, b in pairs:
+                for i in (i for i in idx if first["y"][i] == a):
+                    det = det_for(i, b)
+                    hits[f"pair_{comp}_2d"].append(primary(det, None) == comp)
+                    for r in ratios:
+                        hits[f"pair_{comp}_3d_excess{r}"].append(primary(det, r) == comp)
+        for key, values in hits.items():
+            rows[key].append(np.mean(values))
+        print(signer, json.dumps({k: round(float(v[-1]), 3) for k, v in rows.items()}), flush=True)
+    fg.ORIENTATION_FIRST_EXCESS = saved
+    print("SUMMARY " + json.dumps({k: round(float(np.mean(v)), 3) for k, v in rows.items()}))
+
+
 # ---------------------------------------------------------------- render (kiểm tra bằng mắt)
 def cmd_render(args):
     """Vẽ khung xương trung bình (landmark đã chuẩn hoá) của từng chữ, theo từng người."""
@@ -331,8 +425,14 @@ def main(argv=None):
             p.add_argument("--baseline"); p.add_argument("--holdout-prefix", default="aslhg:"); p.add_argument("--report")
     r = sub.add_parser("render"); r.add_argument("--input", required=True); r.add_argument("--out-dir", required=True)
     r.add_argument("--letters", nargs="*")
+    for name in ("orient3d-build", "orient3d-evaluate"):
+        p = sub.add_parser(name); p.add_argument("--inputs", nargs="+", required=True)
+        p.add_argument("--min-conf", type=float, default=0.6)
+        if name == "orient3d-build":
+            p.add_argument("--out", required=True)
     args = ap.parse_args(argv)
-    {"extract": cmd_extract, "build": cmd_build, "evaluate": cmd_evaluate, "render": cmd_render}[args.cmd](args)
+    {"extract": cmd_extract, "build": cmd_build, "evaluate": cmd_evaluate, "render": cmd_render,
+     "orient3d-build": cmd_orient3d_build, "orient3d-evaluate": cmd_orient3d_evaluate}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ Mẫu chuẩn được dựng từ chính fixture chữ A (classifier nhận ra 
 - target B -> classifier ra A (sai) + mẫu chuẩn B giống A nhưng góc PIP ngón trỏ
   lớn hơn 54° -> lỗi H từ so sánh đặc trưng, gợi ý duỗi ngón trỏ
 - target C -> classifier sai, không có mẫu chuẩn C -> lỗi H chỉ từ classifier
+- target K -> hình dạng như B nhưng mẫu hướng 3D xoay 90° -> báo hướng trước
+Mẫu hướng 3D cũng dựng từ fixture (A, B: trùng hướng; D: xoay 30°, ngưỡng 20°).
 Test kiểm tra luồng API, không phụ thuộc chất lượng mẫu chuẩn thật.
 """
 
@@ -21,6 +23,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.main import app
+from errors import orientation3d as o3
 from errors.templates import save_templates
 from features import feature_extraction as fe
 from integration.backend_proxy import create_ai_router
@@ -38,6 +41,17 @@ def fixture_features():
         FIXTURE["landmarks"], FIXTURE["image_width"], FIXTURE["image_height"]
     )
     return fe.extract_static_phonological_features(normalized)
+
+
+def fixture_axes():
+    return o3.palm_axes(FIXTURE["landmarks"], FIXTURE["image_width"], FIXTURE["image_height"])
+
+
+def rotate(v, axis, degrees):
+    """Quay vectơ v quanh trục axis (Rodrigues)."""
+    axis = np.asarray(axis) / np.linalg.norm(axis)
+    t = np.radians(degrees)
+    return v * np.cos(t) + np.cross(axis, v) * np.sin(t) + axis * np.dot(axis, v) * (1 - np.cos(t))
 
 
 def attempt_body(target, frames=15, landmarks="fixture", **extra):
@@ -67,9 +81,22 @@ class FeedbackApiTests(unittest.TestCase):
         d_mean = b_mean.copy()
         d_mean[ORIENT] += 0.15
         path = Path(cls.tmp.name) / "templates.npz"
-        save_templates(path, {"A": (x, std), "B": (b_mean, std), "D": (d_mean, std)})
+        save_templates(
+            path, {"A": (x, std), "B": (b_mean, std), "D": (d_mean, std), "K": (b_mean, std)}
+        )
         cls.old_env = os.environ.get("AI_ERROR_TEMPLATE_DATA")
         os.environ["AI_ERROR_TEMPLATE_DATA"] = str(path)
+
+        normal, up = fixture_axes()
+        same = {"normal": normal, "up": up, "thr_normal": 20.0, "thr_up": 20.0}
+        o3_path = Path(cls.tmp.name) / "orientation3d.npz"
+        o3.save_templates(o3_path, {
+            "A": same, "B": same,
+            "D": {**same, "normal": rotate(normal, up, 30)},  # lệch 30° / ngưỡng 20° = 1.5
+            "K": {**same, "normal": rotate(normal, up, 90), "up": up},  # lệch 90° = 4.5
+        })
+        cls.old_o3_env = os.environ.get("AI_ORIENTATION3D_DATA")
+        os.environ["AI_ORIENTATION3D_DATA"] = str(o3_path)
         cls.client_cm = TestClient(app)
         cls.client = cls.client_cm.__enter__()
 
@@ -80,6 +107,10 @@ class FeedbackApiTests(unittest.TestCase):
             os.environ.pop("AI_ERROR_TEMPLATE_DATA", None)
         else:
             os.environ["AI_ERROR_TEMPLATE_DATA"] = cls.old_env
+        if cls.old_o3_env is None:
+            os.environ.pop("AI_ORIENTATION3D_DATA", None)
+        else:
+            os.environ["AI_ORIENTATION3D_DATA"] = cls.old_o3_env
         cls.tmp.cleanup()
 
     def post(self, target="B", **extra):
@@ -135,7 +166,7 @@ class FeedbackApiTests(unittest.TestCase):
         self.assertEqual(body["diagnosis_source"], "feature_templates")
         fb = body["feedbacks"][0]
         self.assertEqual((fb["component"], fb["error_type"], fb["level"]), ("H", "handshape", 1))
-        self.assertEqual(fb["hint"], "Hãy duỗi ngón trỏ thẳng hơn.")
+        self.assertEqual(fb["hint"], "Tay bạn đang giống chữ A hơn chữ B. Hãy duỗi ngón trỏ thẳng hơn.")
         self.assertEqual(body["feedback_level"], 1)
         err = body["errors"][0]
         self.assertEqual(err["type"], "handshape")
@@ -149,8 +180,64 @@ class FeedbackApiTests(unittest.TestCase):
         self.assertEqual(body["suppressed_components"], ["O"])
         self.assertEqual([fb["component"] for fb in body["feedbacks"]], ["H"])
         self.assertEqual([e["type"] for e in body["errors"]], ["handshape"])
+        self.assertTrue(body["feedbacks"][0]["highlight_landmarks"])
+        self.assertLessEqual(set(body["feedbacks"][0]["highlight_landmarks"]), set(range(21)))
         self.assertNotIn("O", body["history"])  # hướng không bị tăng cấp
-        self.assertEqual(body["feedback_version"], "feedback-l1-v3")
+        angle = body["detection"]["components"]["orientation"]["angle_3d"]
+        self.assertFalse(angle["accepted"])
+        self.assertAlmostEqual(angle["excess"], 1.5, places=1)
+        self.assertEqual(body["feedback_version"], "feedback-l1-v5")
+
+    def test_clear_3d_orientation_error_reported_first(self):
+        body = self.post("K")
+        self.assertEqual(body["results"]["O"], "wrong")
+        self.assertEqual(body["suppressed_components"], ["H"])
+        fb = body["feedbacks"][0]
+        self.assertEqual(fb["component"], "O")
+        self.assertIn("Hãy xoay cổ tay", fb["hint"])
+        self.assertEqual(fb["highlight_landmarks"], [0, 1, 5, 9, 13, 17])
+
+    def test_3d_orientation_within_threshold_counts_correct(self):
+        # Mẫu B trùng hướng với tay: hướng ĐÚNG dù 2D có lệch hay không.
+        body = self.post("B")
+        self.assertEqual(body["results"].get("O"), "correct")
+        self.assertTrue(body["detection"]["components"]["orientation"]["angle_3d"]["accepted"])
+
+    def test_similar_sign_and_descriptors(self):
+        body = self.post("B")
+        self.assertEqual(body["similar_sign"]["label"], "A")
+        self.assertTrue(body["feedbacks"][0]["hint"].startswith("Tay bạn đang giống chữ A hơn chữ B."))
+        learner = body["descriptors"]["learner"]
+        self.assertEqual(len(learner["handshape"]["vector"]), 5)
+        self.assertIn("palm", learner["orientation"])
+        self.assertIsNone(learner["movement"])  # ký hiệu tĩnh
+        self.assertIn("finger_mismatch", body["descriptors"]["reference"])
+        self.assertIsNone(self.post("A")["similar_sign"])
+
+    def test_jz_right_shape_without_motion_is_movement_error(self):
+        frames = json.loads((ROOT / "integration/jz_example_request.json").read_text(encoding="utf-8"))
+        still = frames["frames"][0]["landmarks"]
+        for frame in frames["frames"]:
+            frame["landmarks"] = still
+        frames["target_label"] = "J"
+        body = self.client.post("/api/v1/ai/feedback", json=frames).json()
+        self.assertEqual(body["recognition"]["status"], "uncertain")
+        self.assertEqual(body["status"], "has_errors")
+        self.assertEqual(body["results"], {"M": "wrong"})
+        self.assertIn("đứng yên", body["feedbacks"][0]["hint"])
+        self.assertEqual(body["feedbacks"][0]["highlight_landmarks"], [17, 18, 19, 20])
+        self.assertEqual(body["descriptors"]["learner"]["movement"]["label"], "đứng yên")
+
+    def test_left_hand_is_mirrored_to_template_hand(self):
+        mirrored = [[1.0 - x, y, z] for x, y, z in FIXTURE["landmarks"]]
+        body = self.client.post("/api/v1/ai/feedback", json={
+            **attempt_body("B", landmarks=mirrored),
+            "frames": [{"handedness": "Left", "timestamp_ms": i * 80, "landmarks": mirrored}
+                       for i in range(15)],
+        }).json()
+        if body["status"] != "not_evaluated":
+            angle = body["detection"]["components"]["orientation"]["angle_3d"]
+            self.assertTrue(angle["accepted"], angle)
 
     def test_wrong_attempt_without_template_uses_classifier(self):
         body = self.post("C")

@@ -38,13 +38,15 @@ Ví dụ: [integration/feedback_example_request.json](integration/feedback_examp
 | `reason` | Khi `not_evaluated`: `uncertain`, `no_hand`, `invalid_landmarks`, `unsupported_target` |
 | `is_correct` | Gửi BE `is_correct` (`null` khi `not_evaluated`) |
 | `recognition` | `status`, `predicted_label`, `model_confidence`, `stability`… như `/predict/attempt`. Gửi BE `status`, `predicted_sign`, `model_confidence` |
-| `feedbacks[]` | Hiển thị: `message` (dòng chính), `hint` (cách sửa), `level`, `error_type`, `details` |
+| `feedbacks[]` | Hiển thị: `message` (dòng chính), `hint` (cách sửa), `level`, `error_type`, `details`, `highlight_landmarks` (điểm cần tô trên tay người học, xem dưới) |
 | `feedback_level` | Cấp của feedback đầu tiên → BE `client_feedback_level` |
 | `errors[]` | `{type, severity, details}` → gửi nguyên vào BE `errors` |
 | `history` | **Lưu lại**, gửi ở lượt sau |
 | `diagnosis_source` | `feature_templates` (so đặc trưng với mẫu chuẩn) hoặc `classifier_only` (J/Z, thiếu mẫu chuẩn: chỉ biết classifier nhận ra chữ khác) |
 | `suppressed_components` | Thành phần mẫu chuẩn cũng thấy lệch nhưng **không** tính là sai (xem quy tắc 3). Chỉ để log, FE không cần hiển thị |
-| `detection` | JSON gốc của error detection, để log/phân tích |
+| `detection` | JSON gốc của error detection, để log/phân tích. `components.orientation.angle_3d`: góc lệch hướng 3D (xem dưới) |
+| `similar_sign` | Classifier nhận ra chữ khác đủ chắc (≥ 0.6): `{label, confidence, message}`. `message` ("Tay bạn đang giống chữ S hơn chữ A.") đã được đặt trước `hint` của feedback đầu tiên |
+| `descriptors` | Mô tả dễ đọc 4 thành phần, **không dùng để chấm** (xem "Mô tả 4 thành phần") |
 | `feedback_version` | Ghi kèm khi lưu để phân tích thí nghiệm |
 
 Ví dụ: [integration/feedback_example_response.json](integration/feedback_example_response.json).
@@ -60,6 +62,8 @@ Ví dụ: [integration/feedback_example_response.json](integration/feedback_exam
    `suppressed_components`: không cập nhật lịch sử, không tăng cấp, không sinh feedback. Thành phần
    không lệch tính là `correct`. Nếu không chỉ ra được thành phần nào → mặc định `handshape`
    (J/Z: `movement` nếu hình tay đã qua).
+   Từ `feedback-l1-v5`: hướng chấm bằng góc 3D khi có mẫu hướng 3D; J/Z có hình tay đúng mà
+   quỹ đạo không khớp tính là sai `movement` thay vì `not_evaluated` (xem mục dưới).
 
    Lý do (từ `feedback-l1-v3`): mẫu chuẩn hiện tạo gần như từ một người nên báo nhầm nhiều. Khi
    chạy thử app (làm chữ B bằng tay chữ A), bản cũ đánh dấu sai cả hình dạng, vị trí và hướng,
@@ -71,6 +75,105 @@ Ví dụ: [integration/feedback_example_response.json](integration/feedback_exam
    sai làm các ngón trông khác đi trên ảnh 2D nên đặc trưng hình dạng cũng lệch theo. Không thì
    chọn thành phần có `strength` lớn nhất (`strength` = trung bình |z| của 2 đặc trưng lệch nhất,
    trường mới trong `detection.components`).
+
+### Hướng 3D, chữ giống, chuyển động J/Z, mô tả 4 thành phần (từ `feedback-l1-v5`)
+
+**Hướng chấm bằng góc 3D.** 4 đặc trưng hướng cũ chỉ dùng x, y nên không phân biệt được lòng
+bàn tay hướng ra trước hay úp xuống. `errors/orientation3d.py` dùng cả z của MediaPipe:
+
+- pháp tuyến lòng bàn tay = tích có hướng (gốc ngón út − gốc ngón trỏ) × (gốc ngón giữa − cổ tay),
+  hướng ra khỏi lòng bàn tay; hướng ngón = cổ tay → gốc ngón giữa; kèm góc roll/pitch/yaw;
+- mẫu từng chữ = hướng trung bình của 10 người ASL-HG (`data/orientation3d_templates.npz`);
+- **đạt** khi cả hai góc lệch ≤ ngưỡng của chữ = max(20°, phân vị 95 của người làm đúng). 20° theo
+  paper; C, O, M, P, Q, X dao động nhiều hơn nên ngưỡng 23–46°;
+- lệch ≥ 2 lần ngưỡng → báo **hướng trước**; lệch 1–2 lần ngưỡng → so độ lệch với các thành phần khác;
+  trong ngưỡng → hướng **đúng** dù đặc trưng 2D lệch.
+
+Leave-one-signer-out trên 10 người ASL-HG (`orient3d-evaluate`):
+
+| | Luật 2D (z-score) | Luật 3D (góc) |
+| --- | --- | --- |
+| Chỉ đúng lỗi hướng (H/U, K/P, G/Q) | 71% | **99,9%** |
+| Chỉ đúng lỗi hình dạng | 97,6% | 97,7% |
+| Làm đúng mà hướng bị báo lệch | 12% | 8% |
+
+Gợi ý hướng nói rõ đích và hiện trạng: "Hãy xoay cổ tay để lòng bàn tay úp xuống (bạn đang để
+lòng bàn tay hướng ra trước)." Không nói trái/phải (chưa kiểm tra chiều camera trên người thật).
+
+**Tay trái.** Khung có `handedness` khác tay của mẫu được lật trục x trước khi tính mọi đặc trưng
+(trước đây người thuận tay trái bị so ngược chiều hướng/vị trí). Mẫu ASL-HG là tay phải (ảnh chữ B:
+gốc ngón trỏ bên phải gốc ngón út, 100%). FE (MediaPipe Tasks trên video chưa lật) gắn nhãn `Right`
+cho tay phải thật: đã thử trên app ngày 29/11/2026. Lần đầu dùng nhãn `Left` (theo MediaPipe bản
+cũ dùng để trích ASL-HG) thì tay phải làm B, lòng bàn tay hướng camera, bị báo "hướng vào người";
+đổi sang `Right` (cần thử lại để xác nhận). Đặt `AI_TEMPLATE_HANDEDNESS=Left` nếu cần đảo lại. Chưa thử với người
+thuận tay trái.
+
+**"Tay bạn đang giống chữ X".** Khi classifier nhận ra chữ khác (độ tin cậy ≥ 0.6; J/Z: luật quỹ
+đạo đã khớp), câu này được đặt trước gợi ý sửa, ví dụ "Tay bạn đang giống chữ A hơn chữ S. Hãy
+đưa đầu ngón cái lại gần ngón giữa, ngón áp út và ngón út."
+
+**Lỗi chuyển động J/Z.** Hình tay đã đúng (classifier thấy I/J hoặc D/Z) mà quỹ đạo không khớp:
+trước đây lượt bị bỏ qua (`not_evaluated`); giờ tính **sai chuyển động** (`recognition.status`
+vẫn là `uncertain`) với gợi ý theo số đo: đứng yên → "hãy giữ hình tay và vẽ"; J ngắn / chưa kéo
+xuống / chưa móc → câu tương ứng; Z chưa đủ 3 nét → "vẽ đủ 3 nét: ngang, chéo xuống, ngang".
+`highlight_landmarks`: ngón út (J) hoặc ngón trỏ (Z).
+
+**Mô tả 4 thành phần (`descriptors`).** `learner` (tay người học) và `reference` (mẫu của chữ):
+
+| Thành phần | Output | Cách tính |
+| --- | --- | --- |
+| Hình dạng | `vector` `[cái, trỏ, giữa, áp út, út]` (1 = duỗi), `label` ("chỉ ngón trỏ"), góc từng ngón | Góc khớp so với ngưỡng từng ngón; **hysteresis ±10°** + đa số phiếu trên các frame để ngón sát ngưỡng không nhấp nháy (`flips_raw` vs `flips_filtered`) |
+| Hướng | `palm_normal`, `finger_direction`, `angles_deg` (roll/pitch/yaw), `palm`, `fingers` | Như trên |
+| Vị trí | `wrist`, `palm_center` (0..1 trong khung hình), `label` ("trên, chính giữa") | Trung vị qua các frame |
+| Chuyển động (J/Z) | `displacement`, `path_length`, `mean_speed`, `peak_speed`, `mean_acceleration`, `motion_energy`, `total_turn_deg`, `curvature_deg_per_unit`, `label` ("vuốt sang phải", "đứng yên") | Đơn vị = chiều dài lòng bàn tay, giây. Bỏ điểm nhảy (1 frame lệch > 4 lần trung vị), lọc trung vị 3 + trung bình trượt 3; quãng đường < 0.15 = đứng yên |
+
+`reference.finger_mismatch`: các ngón khác mẫu. Ngưỡng duỗi/gập chọn trên ảnh ASL-HG theo trạng
+thái chuẩn của chữ cái ASL; độ chính xác cân bằng: cái 96,5%, trỏ 99,9%, giữa 98,1%, áp út 99,9%,
+út 99,3% (chọn và đo trên cùng dữ liệu nên có thể lạc quan).
+
+Chưa làm: vị trí so với đầu/ngực (cần FE gửi landmark thân người), ngưỡng "10 cm" (landmark không có
+đơn vị thật), DTW cho ký hiệu động (cần chuỗi mẫu của từng từ).
+
+### Gợi ý theo ngón và điểm cần tô (từ `feedback-l1-v4`)
+
+Tay sai thường lệch nhiều đặc trưng cùng lúc (tay chữ A khi mẫu là B: 32 đặc trưng ở cả 4 ngón).
+Trước đây `hint` chỉ dựa vào đặc trưng lệch nhất ("Hãy duỗi ngón trỏ thẳng hơn") nên người học
+sửa một ngón rồi vẫn sai. Giờ AI lấy **mọi** đặc trưng hình dạng lệch (|z| > 2), quy mỗi đặc
+trưng về một việc trên một ngón (duỗi/gập; đưa ngón cái lại gần/ra xa ngón X; khép/tách hai
+ngón), cộng |z| theo việc rồi nói gọn tối đa 2 việc:
+
+- Mỗi ngón một việc (duỗi hay gập: lấy bên có tổng |z| lớn hơn).
+- Không nhắc khép/tách hai ngón khi việc duỗi/gập chính ngón đó lệch mạnh hơn (là hệ quả).
+- Có "đưa đầu ngón cái lại gần ngón X" thì bỏ câu gập/duỗi ngón cái và "ra xa ngón Y".
+- Việc thứ hai chỉ nói khi đủ mạnh (≥ 50% việc chính); với khép/tách chỉ nói cặp lệch nhất.
+
+Thử trên tay thật của ASL-HG (40 tay mỗi cặp, mẫu chuẩn 12 người; câu gặp nhiều nhất):
+
+| Người học làm | Mẫu | Gợi ý |
+| --- | --- | --- |
+| A | B | 40/40 "Hãy duỗi thẳng ngón trỏ, ngón giữa, ngón áp út và ngón út." |
+| B | A | 40/40 "Hãy gập ngón trỏ, ngón giữa, ngón áp út và ngón út lại." |
+| A | S | 34/40 "Hãy đưa đầu ngón cái lại gần ngón giữa, ngón áp út và ngón út." |
+| V | U | 31/40 "Hãy khép ngón trỏ với ngón giữa sát nhau hơn." |
+| U | V | 24/40 "Hãy tách ngón trỏ với ngón giữa ra xa nhau hơn." |
+| W | V | 40/40 "Hãy gập ngón áp út lại." |
+| L | D | 32/40 "Hãy đưa đầu ngón cái lại gần ngón trỏ, ngón giữa, ngón áp út và ngón út." |
+| K | V | 33/40 "Hãy đưa đầu ngón cái lại gần ngón áp út và ngón út." |
+
+Cặp còn yếu (câu không ổn định giữa các tay): S→A, R→U, T→S. Với 1 đặc trưng lệch, câu giữ như
+bản cũ. Hướng và vị trí vẫn dùng đặc trưng lệch nhất. `details` vẫn là đặc trưng lệch nhất.
+
+`highlight_landmarks`: chỉ số landmark MediaPipe Hands (0 = cổ tay, ngón cái 1–4, trỏ 5–8, giữa
+9–12, áp út 13–16, út 17–20) để FE **tô trên khung xương tay người học** ngay trong camera:
+
+- hình dạng: các ngón được nhắc trong `hint` (ví dụ A→B: 5–20; A→S: ngón cái + giữa, áp út, út);
+- hướng: lòng bàn tay `[0, 1, 5, 9, 13, 17]`; vị trí: cổ tay `[0]`;
+- rỗng khi `hint_source` không phải `deviation` (gợi ý chung, không biết ngón nào).
+
+Cách vẽ ở FE: lấy landmarks của frame đang hiển thị (cùng tay đã gửi AI), vẽ các điểm trong
+`highlight_landmarks` và các đoạn nối giữa hai điểm liền nhau cùng ngón (ví dụ 5–6, 6–7, 7–8)
+bằng màu cảnh báo, các điểm khác giữ màu thường. Chỉ số là của landmark gốc, nên dùng được cả khi
+khung hình hiển thị lật gương (chỉ cần lật tọa độ x lúc vẽ như FE đang làm).
 
 ### Mẫu chuẩn (từ `feedback-l1-v3`)
 
@@ -211,6 +314,8 @@ Kiểm tra: `python -m unittest api.testing.test_feedback_api`.
 - Cấp tăng sau **3** lần sai liên tiếp cùng thành phần, giảm sau 2 lần đúng (theo
   `feedback/feedback_adaptation.py`). Báo cáo ghi 2 lần, FE mock đang dùng 1→2→3: cần nhóm chốt.
 - Cấp 2/3 chưa có nội dung từ AI (`visual`, `steps` = `null`). FE dùng ComparePanel/Level3Guide hiện có.
+- Gợi ý theo ngón, hướng 3D và mô tả 4 thành phần mới kiểm tra trên ảnh ASL-HG (ảnh chụp sẵn),
+  chưa thử với người học thật qua camera. z của MediaPipe chỉ là độ sâu tương đối, trên webcam có thể nhiễu hơn.
 - So sánh đặc trưng còn báo nhầm nhiều với tay người khác người làm mẫu chuẩn; vì vậy chỉ dùng
   khi classifier đã xác định là sai.
 - Hướng dẫn trái/phải giả định landmark **chưa lật gương** (`mirrored: false`), đúng như FE đang gửi.

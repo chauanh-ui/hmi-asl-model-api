@@ -79,6 +79,9 @@ SIGN_HANDSHAPE_TIPS = {
     "W": "Duỗi ngón trỏ, ngón giữa và ngón áp út tách ra thành chữ W.",
     "X": "Cong ngón trỏ như móc câu, các ngón còn lại nắm lại.",
     "Y": "Duỗi ngón cái và ngón út, các ngón còn lại nắm lại.",
+    # J/Z (V2): hình tay giữ nguyên trong lúc vẽ.
+    "J": "Tạo hình chữ I (chỉ duỗi ngón út, các ngón khác nắm lại) rồi dùng đầu ngón út vẽ chữ J.",
+    "Z": "Chỉ duỗi ngón trỏ, các ngón khác nắm lại, rồi dùng đầu ngón trỏ vẽ chữ Z.",
 }
 
 FINGER_NAMES = {
@@ -186,21 +189,269 @@ def _location_hint(dev):
 
 _HINT_BUILDERS = {"H": _handshape_hint, "O": _orientation_hint, "L": _location_hint}
 
+# ---------- Gom nhiều sai lệch hình dạng tay thành một gợi ý ----------
+# Khi người học sai cả bàn tay (ví dụ nắm tay chữ A trong khi mẫu là B), error
+# detection thấy hàng chục đặc trưng lệch ở cả 4 ngón. Chỉ nhắc đặc trưng lệch
+# nhất ("duỗi ngón trỏ") thì lượt sau người học vẫn sai các ngón khác. Vì vậy mỗi
+# đặc trưng lệch được quy về một "việc cần làm" trên một ngón, cộng |z| theo việc,
+# rồi nói gọn các ngón cùng việc trong một câu.
+
+FINGER_ORDER = ("thumb", "index", "middle", "ring", "pinky")
+
+# Chỉ số landmark MediaPipe Hands của từng ngón (0 là cổ tay).
+FINGER_LANDMARKS = {
+    "thumb": [1, 2, 3, 4],
+    "index": [5, 6, 7, 8],
+    "middle": [9, 10, 11, 12],
+    "ring": [13, 14, 15, 16],
+    "pinky": [17, 18, 19, 20],
+}
+PALM_LANDMARKS = [0, 1, 5, 9, 13, 17]
+WRIST_LANDMARKS = [0]
+
+# Việc phụ chỉ được nói kèm khi đủ mạnh so với việc chính, để lời nhắc tập trung.
+SECOND_ACTION_RATIO = 0.5
+# Trong một việc, bỏ ngón có tổng |z| quá nhỏ so với ngón lệch nhất.
+FINGER_KEEP_RATIO = 0.3
+MAX_ACTIONS = 2
+
+# Góc giữa ngón cái và một ngón khác: lớn hơn mẫu = ngón cái đang xa ngón đó hơn.
+_THUMB_SPREAD = {
+    "thumb_index_spread_angle": "index",
+    "thumb_pinky_angle": "pinky",
+}
+
+
+def _vote(dev):
+    """Một sai lệch hình dạng -> (việc, ngón hoặc cặp ngón) hoặc None.
+
+    Việc: extend/bend (một ngón), thumb_toward/thumb_away (ngón cái với ngón khác),
+    close/spread (hai ngón không phải ngón cái).
+    """
+    feature = dev.get("feature", "")
+    delta = dev.get("delta")
+    finger = dev.get("finger") or ""
+    unit = dev.get("unit")
+    if delta is None or abs(delta) < MIN_DELTA.get(unit, 0.0):
+        return None
+
+    if feature in _THUMB_SPREAD:
+        return ("thumb_toward" if delta > 0 else "thumb_away"), _THUMB_SPREAD[feature]
+    if finger in FINGER_NAMES:
+        if unit == "degree":
+            # Góc khớp nhỏ hơn mẫu -> ngón đang gập nhiều hơn mẫu.
+            return ("extend" if delta < 0 else "bend"), finger
+        if unit == "palm_ratio" and feature.startswith("wrist_"):
+            # Đầu ngón gần cổ tay hơn mẫu -> ngón đang co lại.
+            return ("extend" if delta < 0 else "bend"), finger
+        return None
+
+    first, _, second = finger.partition("_")
+    if first not in FINGER_NAMES or second not in FINGER_NAMES:
+        return None
+    if first == "thumb":
+        # Khoảng cách đầu ngón cái - đầu ngón khác (hoặc góc mở) lớn hơn mẫu -> xa quá.
+        return ("thumb_toward" if delta > 0 else "thumb_away"), second
+    return ("close" if delta > 0 else "spread"), (first, second)
+
+
+def _join(names):
+    names = list(names)
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " và " + names[-1]
+
+
+def _finger_list(fingers):
+    return _join(FINGER_NAMES[f] for f in sorted(fingers, key=FINGER_ORDER.index))
+
+
+def _render_action(action, targets):
+    if action == "extend":
+        return f"duỗi thẳng {_finger_list(targets)}"
+    if action == "bend":
+        return f"gập {_finger_list(targets)} lại"
+    if action == "thumb_toward":
+        return f"đưa đầu ngón cái lại gần {_finger_list(targets)}"
+    if action == "thumb_away":
+        return f"đưa ngón cái ra xa {_finger_list(targets)}"
+    pairs = [f"{FINGER_NAMES[a]} với {FINGER_NAMES[b]}" for a, b in targets]
+    if action == "close":
+        return f"khép {_join(pairs)} sát nhau hơn"
+    return f"tách {_join(pairs)} ra xa nhau hơn"
+
+
+def _target_fingers(action, target):
+    if action in ("close", "spread"):
+        return set(target)
+    if action in ("thumb_toward", "thumb_away"):
+        return {"thumb", target}
+    return {target}
+
+
+def aggregate_handshape(deviations):
+    """Gom các sai lệch hình dạng -> (hint, fingers) hoặc None nếu không dùng được.
+
+    fingers: tập ngón được nhắc trong hint (để FE tô trên tay người học).
+    Với đúng 1 sai lệch dùng được, giữ câu gợi ý cũ của _handshape_hint.
+    """
+    usable = [(dev, _vote(dev)) for dev in deviations]
+    usable = [(dev, vote) for dev, vote in usable if vote]
+    if not usable:
+        return None
+    if len(usable) == 1:
+        dev, (action, target) = usable[0]
+        hint = _handshape_hint(dev)
+        return (hint, _target_fingers(action, target)) if hint else None
+
+    # Tổng |z| theo (việc, ngón).
+    weight = {}
+    for dev, key in usable:
+        weight[key] = weight.get(key, 0.0) + abs(dev.get("z_score") or 1.0)
+
+    # Một ngón chỉ nhận một việc: duỗi hoặc gập, lại gần hoặc ra xa, khép hoặc tách.
+    opposite = {"extend": "bend", "bend": "extend", "thumb_toward": "thumb_away",
+                "thumb_away": "thumb_toward", "close": "spread", "spread": "close"}
+    weight = {
+        (action, target): w for (action, target), w in weight.items()
+        if w >= weight.get((opposite[action], target), 0.0)
+    }
+
+    # Ngón đã được bảo duỗi/gập thì độ khép/tách liên quan tới ngón đó phần lớn là
+    # hệ quả (ngón gập thì đầu ngón lại gần ngón bên cạnh), không nhắc riêng.
+    # Chỉ bỏ khi việc duỗi/gập của ngón đó lệch mạnh hơn chính độ khép/tách.
+    moved = {}
+    for (a, t), w in weight.items():
+        if a in ("extend", "bend"):
+            moved[t] = w
+    weight = {
+        (a, t): w for (a, t), w in weight.items()
+        if not (a in ("close", "spread") and max(moved.get(f, 0.0) for f in t) > w)
+    }
+    # Ngón cái: câu "đưa đầu ngón cái lại gần ngón X" đã chỉ rõ chỗ đặt; độ gập/duỗi
+    # ngón cái và việc "ra xa ngón Y" đi theo nó, nói thêm thì thừa và dễ rối.
+    actions = {a for a, _ in weight}
+    if actions & {"thumb_toward", "thumb_away"}:
+        drop_away = "thumb_toward" in actions
+        weight = {
+            (a, t): w for (a, t), w in weight.items()
+            if not (a in ("extend", "bend") and t == "thumb")
+            and not (drop_away and a == "thumb_away")
+        }
+
+    groups = {}
+    for (action, target), w in weight.items():
+        groups.setdefault(action, {})[target] = w
+    ranked = sorted(groups.items(), key=lambda item: -max(item[1].values()))
+    top = max(ranked[0][1].values())
+
+    clauses, fingers = [], set()
+    for action, targets in ranked[:MAX_ACTIONS]:
+        best = max(targets.values())
+        if clauses and best < SECOND_ACTION_RATIO * top:
+            break
+        kept = [t for t, w in targets.items() if w >= FINGER_KEEP_RATIO * best]
+        if action in ("close", "spread"):
+            # Nhiều cặp ngón trong một câu khó làm theo: chỉ giữ cặp lệch nhất.
+            kept = [max(kept, key=targets.get)]
+        clauses.append(_render_action(action, kept))
+        for t in kept:
+            fingers |= _target_fingers(action, t)
+
+    hint = ". ".join(c[0].upper() + c[1:] for c in clauses) + "."
+    return "Hãy " + hint[0].lower() + hint[1:], fingers
+
+
+def highlight_landmarks(component, fingers=None, target=None):
+    """Chỉ số landmark (MediaPipe Hands) FE nên tô trên tay người học."""
+    if component == "H":
+        if not fingers:
+            return []
+        return sorted(i for f in fingers for i in FINGER_LANDMARKS.get(f, []))
+    if component == "O":
+        return list(PALM_LANDMARKS)
+    if component == "L":
+        return list(WRIST_LANDMARKS)
+    if component == "M":
+        return list(MOTION_LANDMARKS.get((target or "").upper(), []))
+    return []
+
+
+def orientation3d_hint(angle):
+    """Gợi ý hướng từ góc 3D (errors/orientation3d.compare); None nếu trong ngưỡng."""
+    if not angle or angle.get("accepted", True):
+        return None
+    learner, reference = angle.get("learner") or {}, angle.get("reference") or {}
+    key = "palm" if angle.get("main_axis") == "palm" else "fingers"
+    want, have = reference.get(key), learner.get(key)
+    if not want:
+        return None
+    verb = "xoay cổ tay" if key == "palm" else "xoay bàn tay"
+    if have and have != want:
+        return f"Hãy {verb} để {want} (bạn đang để {have})."
+    off = angle["normal_deviation_deg"] if key == "palm" else angle["finger_deviation_deg"]
+    return f"Hãy {verb} thêm một chút để {want} rõ hơn (đang lệch khoảng {round(off)}°)."
+
+
+# Ngưỡng trong ai/motion.py (trajectory_rules_v4) để nhận ra J; đơn vị = bề rộng bàn tay.
+_J_RULES = (
+    ("path_hand_widths", 0.55, "Hãy vẽ chữ J to hơn: kéo đầu ngón út một đường dài hơn."),
+    ("descent", 0.20, "Hãy kéo đầu ngón út xuống dưới trước khi móc."),
+    ("hook", 0.12, "Ở cuối nét, hãy móc đầu ngón út sang ngang rõ hơn."),
+)
+MOTION_LANDMARKS = {"J": [17, 18, 19, 20], "Z": [5, 6, 7, 8]}
+# Quãng đường (bề rộng bàn tay) dưới mức này coi như chưa vẽ gì.
+STILL_PATH = 0.15
+
+
+def movement_hint(error_info, target):
+    """Gợi ý chuyển động J/Z theo số đo quỹ đạo (motion_details.measurements[target])."""
+    motion = (error_info or {}).get("motion") or {}
+    path = motion.get("path_hand_widths")
+    if path is not None and path < STILL_PATH and target in ("J", "Z"):
+        finger = "ngón út" if target == "J" else "ngón trỏ"
+        return f"Tay bạn gần như đứng yên: hãy giữ hình tay và dùng đầu {finger} vẽ chữ {target}."
+    if target == "J":
+        for key, minimum, hint in _J_RULES:
+            value = motion.get(key)
+            if value is not None and value < minimum:
+                return hint
+    if target == "Z":
+        strokes = motion.get("three_strokes") or {}
+        if strokes and not strokes.get("matched", True):
+            return "Hãy dùng đầu ngón trỏ vẽ đủ 3 nét: ngang, chéo xuống, rồi ngang."
+    return None
+
+
+def build_hint_details(component, error_info=None, target=None):
+    """Trả về (hint, source, fingers). fingers: các ngón được nhắc (chỉ với H)."""
+    deviations = (error_info or {}).get("deviations") or []
+    if component == "H":
+        aggregated = aggregate_handshape(deviations)
+        if aggregated:
+            return aggregated[0], "deviation", aggregated[1]
+    elif component == "O" and orientation3d_hint((error_info or {}).get("angle_3d")):
+        return orientation3d_hint(error_info["angle_3d"]), "deviation", set()
+    elif component == "M" and movement_hint(error_info, (target or "").upper()):
+        return movement_hint(error_info, target.upper()), "deviation", set()
+    else:
+        builder = _HINT_BUILDERS.get(component)
+        if builder:
+            for dev in deviations:
+                hint = builder(dev)
+                if hint:
+                    return hint, "deviation", set()
+
+    if component == "H" and target and target.upper() in SIGN_HANDSHAPE_TIPS:
+        return SIGN_HANDSHAPE_TIPS[target.upper()], "sign_library", set()
+
+    return GENERIC_HINTS[component], "generic", set()
+
 
 def build_hint(component, error_info=None, target=None):
     """Trả về (hint, source). source cho biết gợi ý lấy từ đâu (để log/đánh giá)."""
-    deviations = (error_info or {}).get("deviations") or []
-    builder = _HINT_BUILDERS.get(component)
-    if builder:
-        for dev in deviations:
-            hint = builder(dev)
-            if hint:
-                return hint, "deviation"
-
-    if component == "H" and target and target.upper() in SIGN_HANDSHAPE_TIPS:
-        return SIGN_HANDSHAPE_TIPS[target.upper()], "sign_library"
-
-    return GENERIC_HINTS[component], "generic"
+    hint, source, _ = build_hint_details(component, error_info, target)
+    return hint, source
 
 
 def generate_feedback(component, level, error_info=None, target=None, version="V1"):
@@ -219,7 +470,7 @@ def generate_feedback(component, level, error_info=None, target=None, version="V
     if message is None:
         return None
 
-    hint, hint_source = build_hint(component, error_info, target)
+    hint, hint_source, fingers = build_hint_details(component, error_info, target)
     deviations = (error_info or {}).get("deviations") or []
 
     return {
@@ -229,6 +480,11 @@ def generate_feedback(component, level, error_info=None, target=None, version="V
         "hint": hint,
         "hint_source": hint_source,
         "details": deviations[0] if deviations else None,
+        # Tô các điểm này trên khung xương tay người học. Hình dạng: các ngón được
+        # nhắc trong hint; hướng: lòng bàn tay; vị trí: cổ tay. Rỗng khi hint chung.
+        "highlight_landmarks": (
+            highlight_landmarks(component, fingers, target) if hint_source == "deviation" else []
+        ),
         # Cấp 2/3 chưa có nội dung trực quan; FE hiển thị text như Cấp 1.
         "visual": None,
         "steps": None,
@@ -279,17 +535,36 @@ def _strength(info):
 ORIENTATION_FIRST_STRENGTH = 4.0
 
 
+# Khi có góc 3D (errors/orientation3d.py), hướng được chấm theo ngưỡng góc thay cho z-score
+# 2D: lệch vượt ngưỡng thì báo hướng trước nếu excess (góc lệch / ngưỡng) >= giá trị này.
+# Chọn bằng leave-one-signer-out trên ASL-HG: chỉ đúng lỗi hướng 71% -> 99.9%, hình dạng
+# 97.6% -> 97.7% (excess 1.0: hình dạng tụt còn 89%; 1.5..2.0 gần như như nhau).
+ORIENTATION_FIRST_EXCESS = 2.0
+
+
+def _orientation_flags(info, strength):
+    """-> (lệch?, báo trước?) cho thành phần hướng."""
+    angle = (info or {}).get("angle_3d")
+    if angle is not None:
+        deviated = not angle.get("accepted", True)
+        return deviated, deviated and angle.get("excess", 0.0) >= ORIENTATION_FIRST_EXCESS
+    deviated = bool((info or {}).get("deviations"))
+    return deviated, deviated and strength >= ORIENTATION_FIRST_STRENGTH
+
+
 def primary_component_results(detection):
     """Kết luận đúng/sai khi classifier ĐÃ xác nhận lượt thử là sai.
 
     Mẫu chuẩn hiện còn báo nhầm nhiều (thường đánh dấu sai cả 2-3 thành phần dù
     người học chỉ sai một). Vì vậy chỉ tính SAI một thành phần chính:
-    - hướng lệch rõ (strength >= ORIENTATION_FIRST_STRENGTH) -> hướng;
+    - hướng lệch rõ -> hướng. Có góc 3D: vượt ngưỡng góc (excess >= ORIENTATION_FIRST_EXCESS);
+      không có: strength >= ORIENTATION_FIRST_STRENGTH;
     - không thì thành phần có strength lớn nhất (hoà thì điểm thấp hơn).
     Không dùng điểm thành phần để so: điểm là trung bình trên số đặc trưng của nhóm
     (hình dạng 40, hướng 4, vị trí 2), nên một đặc trưng lệch nhẹ ở nhóm nhỏ làm điểm
     tụt mạnh hơn một ngón gập sai hẳn ở nhóm hình dạng. Thành phần khác:
     - không có đặc trưng lệch -> ĐÚNG (như component_results_from_detection);
+      với hướng có góc 3D: góc trong ngưỡng -> ĐÚNG dù đặc trưng 2D lệch;
     - có lệch nhưng không phải nặng nhất -> "bỏ qua": không đưa vào kết quả, nên
       không cập nhật lịch sử, không tăng cấp, không sinh feedback.
 
@@ -303,9 +578,12 @@ def primary_component_results(detection):
         component = GROUP_TO_COMPONENT.get(group)
         if component is None or info is None or info.get("score") is None:
             continue
-        if info.get("deviations"):
-            strength = _strength(info)
-            first = component == "O" and strength >= ORIENTATION_FIRST_STRENGTH
+        strength = _strength(info)
+        if component == "O":
+            deviated, first = _orientation_flags(info, strength)
+        else:
+            deviated, first = bool(info.get("deviations")), False
+        if deviated:
             flagged.append((not first, -strength, info["score"], component))
         else:
             results[component] = True
@@ -324,3 +602,26 @@ def error_infos_from_detection(detection):
         if component is not None:
             infos[component] = info
     return infos
+
+
+# Chỉ nói "giống chữ X" khi classifier khá chắc; dưới mức này dễ nói sai chữ.
+SIMILAR_SIGN_MIN_CONFIDENCE = 0.6
+
+
+def similar_sign(target, predicted, confidence):
+    """Classifier nhận ra chữ khác -> {"label", "confidence", "message"}; None nếu không đủ chắc.
+
+    Hữu ích nhất với các cặp dễ nhầm (A/S/E, M/N, U/V): người học biết mình đang ra
+    chữ nào, rồi đọc hint để biết phải sửa ngón nào.
+    """
+    target = (target or "").upper()
+    predicted = (predicted or "").upper()
+    if not predicted or predicted == target or confidence is None:
+        return None
+    if confidence < SIMILAR_SIGN_MIN_CONFIDENCE:
+        return None
+    return {
+        "label": predicted,
+        "confidence": round(float(confidence), 3),
+        "message": f"Tay bạn đang giống chữ {predicted} hơn chữ {target}.",
+    }

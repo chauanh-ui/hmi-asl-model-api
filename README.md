@@ -60,6 +60,8 @@ Kiểm tra: http://127.0.0.1:8001/health · Swagger: http://127.0.0.1:8001/docs
 | `AI_CONFIDENCE_THRESHOLD` | `0.5` | Ngưỡng tin cậy của classifier chữ cái |
 | `AI_CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173` | Origin FE được gọi trực tiếp |
 | `AI_ERROR_TEMPLATE_DATA` | `data/error_templates.npz` | File mẫu chuẩn cho phát hiện lỗi |
+| `AI_ORIENTATION3D_DATA` | `data/orientation3d_templates.npz` | Mẫu hướng 3D (pháp tuyến lòng bàn tay, hướng ngón) |
+| `AI_TEMPLATE_HANDEDNESS` | `Right` | Nhãn FE gửi cho tay cùng chiều với mẫu (tay phải); tay kia được lật trước khi so. Đổi thành `Left` nếu thử thật thấy hướng bị đảo |
 
 Xem [.env.example](.env.example).
 
@@ -103,26 +105,31 @@ Cả hai điều kiện đều phải đạt.
 **Phát hiện thành phần sai.** Mỗi khung hình được biến thành vector 46 đặc trưng: 25 góc
 khớp ngón, 15 khoảng cách, 4 đặc trưng hướng lòng bàn tay và 2 tọa độ cổ tay. Vector này
 được so với trung bình và độ lệch chuẩn của chữ mục tiêu (z-score). Nhóm hình dạng, hướng
-hoặc vị trí nào có đặc trưng lệch quá ngưỡng thì bị coi là sai.
+hoặc vị trí nào có đặc trưng lệch quá ngưỡng thì bị coi là sai. Hướng còn được chấm bằng
+**góc 3D** (dùng cả tọa độ z): pháp tuyến lòng bàn tay và hướng các ngón so với mẫu, lệch quá
+ngưỡng (tối thiểu 20°) thì sai. Tay trái được lật về cùng chiều với mẫu trước khi so.
 
 **Phản hồi thích ứng** (`/feedback`):
 1. Classifier quyết định lượt thử đúng hay sai.
 2. Nếu sai, so sánh đặc trưng (lấy trung vị qua các khung hình) để chỉ ra thành phần sai.
-3. Sinh câu phản hồi Cấp 1 và gợi ý sửa theo quy tắc, ví dụ "Hãy duỗi ngón trỏ thẳng hơn".
-   Không dùng LLM.
+3. Sinh câu phản hồi Cấp 1 và gợi ý sửa theo quy tắc, gom theo ngón, ví dụ "Tay bạn đang
+   giống chữ A hơn chữ B. Hãy duỗi thẳng ngón trỏ, ngón giữa, ngón áp út và ngón út.", kèm
+   các điểm landmark để FE tô trên tay người học. Không dùng LLM.
 4. Cấp phản hồi tăng hoặc giảm theo chuỗi đúng/sai liên tiếp của từng thành phần. Hai chế
    độ `adaptive` và `fixed` (luôn Cấp 1) dùng cho thí nghiệm so sánh.
+5. Trả thêm `descriptors`: mô tả dễ đọc 4 thành phần của tay người học và của mẫu (ngón duỗi/gập
+   `[cái, trỏ, giữa, áp út, út]`, hướng lòng bàn tay, vị trí, chuyển động J/Z).
 
 ## Cấu trúc thư mục
 
 ```text
 api/            FastAPI: schema, endpoint, test API
 ai/             Adapter ONNX chữ cái, luật quỹ đạo J/Z, model từ GestureSign
-features/       Trích 46 đặc trưng ngữ âm từ landmark
-errors/         So sánh với mẫu chuẩn (z-score), tên và đơn vị đặc trưng, tạo mẫu chuẩn
+features/       Trích 46 đặc trưng ngữ âm từ landmark; descriptors.py: mô tả dễ đọc 4 thành phần
+errors/         So sánh với mẫu chuẩn (z-score), hướng 3D theo góc (orientation3d.py), tạo mẫu chuẩn
 feedback/       Sinh Feedback cấp 1, cập nhật lịch sử và chọn cấp
 models/         ONNX chữ cái, GestureSign (kèm manifest, checksum, license)
-data/           error_templates.npz: mẫu chuẩn 24 chữ tĩnh
+data/           error_templates.npz: mẫu chuẩn 24 chữ tĩnh; orientation3d_templates.npz: mẫu hướng 3D
 integration/    Proxy cho BE, openapi.json, request/response mẫu
 scripts/        Chuẩn bị model, tạo mẫu chuẩn, script kiểm tra
 ```
@@ -130,7 +137,7 @@ scripts/        Chuẩn bị model, tạo mẫu chuẩn, script kiểm tra
 ## Kiểm thử
 
 ```powershell
-python -m unittest api.testing.test_feedback_api feedback.testing.test_feedback_level1 errors.testing.test_detection features.testing.test_feature_extraction
+python -m unittest api.testing.test_feedback_api feedback.testing.test_feedback_level1 feedback.testing.test_history_summary errors.testing.test_detection errors.testing.test_orientation3d features.testing.test_descriptors features.testing.test_feature_extraction
 python -m scripts.check_handoff     # fixture A/J/Z qua API thật, ghi lại openapi.json
 python -m scripts.check_z_index
 python -m scripts.check_word
@@ -150,6 +157,9 @@ python -m scripts.multisigner_templates extract --images <ASL-HG/raw> --source a
 python -m scripts.multisigner_templates build --inputs aslhg.features.npz <grassknoted>.features.npz --out data/error_templates.npz
 # 3. Đánh giá leave-one-signer-out, so với mẫu cũ
 python -m scripts.multisigner_templates evaluate --inputs ... --baseline data/error_templates_grassknoted.npz
+# 4. Mẫu hướng 3D (từ ASL-HG) và đánh giá luật chấm hướng 3D so với 2D
+python -m scripts.multisigner_templates orient3d-build --inputs aslhg.features.npz --out data/orientation3d_templates.npz
+python -m scripts.multisigner_templates orient3d-evaluate --inputs aslhg.features.npz danras.features.npz <grassknoted>.features.npz
 ```
 
 Kết quả đánh giá và cách lọc mẫu: [HANDOFF_FEEDBACK.md](HANDOFF_FEEDBACK.md#mẫu-chuẩn-từ-feedback-l1-v3).
@@ -169,6 +179,10 @@ Các script trích landmark cần thêm `mediapipe` (server không cần).
   classifier đã xác định lượt thử là sai, và `capabilities.error_diagnosis` vẫn là `false`.
 - **Feedback Cấp 2/3** chưa có nội dung từ AI (`visual` và `steps` là `null`). FE tự hiển thị phần trực quan.
 - **Đặc trưng vị trí** được tính sau khi chuẩn hóa theo khung bao bàn tay, chưa phản ánh vị trí tay trong khung hình.
+  Mô tả vị trí trong `descriptors` dùng tọa độ thật trong khung hình nhưng chưa so được với đầu/ngực
+  (màn luyện chữ cái không gửi landmark khuôn mặt, thân người).
+- **Quy ước tay trái/phải** (`AI_TEMPLATE_HANDEDNESS=Right`) chọn theo lần thử trên app với tay phải (cần thử lại để xác nhận); chưa thử
+  với người thuận tay trái.
 - **Landmark gửi lên phải chưa lật gương** (`mirrored: false`). Các hướng dẫn trái/phải dựa trên giả định này.
 - **Độ chính xác trên webcam thật chưa được đánh giá đầy đủ.** Số liệu chính thức của các model
   là do tác giả công bố trên dữ liệu của họ.

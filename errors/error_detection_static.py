@@ -71,7 +71,10 @@ def detect_errors(
     templates,
     names=None,
     use=("handshape", "orientation", "location"),
+    max_deviations=1,
 ):
+    """max_deviations: số đặc trưng lệch (|z| > 2) tối đa giữ lại mỗi nhóm, lệch nhất trước;
+    None = giữ hết. Mặc định 1 như trước; /api/v1/ai/feedback lấy hết để gom gợi ý."""
     x = np.asarray(x, dtype=float)
     if x.shape != (FEATURE_COUNT,):
         raise ValueError(f"x phải có đúng {FEATURE_COUNT} đặc trưng")
@@ -109,8 +112,7 @@ def detect_errors(
         zg = z[ks]
         component_deviations = []
         bad = [k for k in np.argsort(-np.abs(zg)) if abs(zg[k]) > 2]
-        if bad:
-            k = bad[0]
+        for k in bad if max_deviations is None else bad[:max_deviations]:
             gi = int(ks[k])
             metadata = FEATURES[gi]
             scale = metadata["scale"]
@@ -150,9 +152,12 @@ def main(
     templates,
     names=None,
     use=("handshape", "orientation", "location"),
+    max_deviations=1,
 ):
     """Detect feature deviations using templates prepared and saved separately."""
-    return detect_errors(features, target, templates, names=names, use=use)
+    return detect_errors(
+        features, target, templates, names=names, use=use, max_deviations=max_deviations
+    )
 
 
 # Ví dụ output: mỗi thành phần chỉ giữ đặc trưng có |z_score| lớn nhất.
