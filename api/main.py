@@ -24,6 +24,7 @@ from features.descriptors import describe_attempt, reference_finger_states
 from feedback.feedback_generation import (
     COMPONENT_TO_GROUP,
     primary_component_results,
+    attach_level2_3,
     error_infos_from_detection,
     similar_sign,
 )
@@ -389,6 +390,28 @@ class Error:
 @lru_cache(maxsize=4)
 def _load_orientation3d(path, modified_time_ns):
     return o3.load_templates(path)
+
+
+@lru_cache(maxsize=4)
+def _load_skeletons(path):
+    with np.load(path, allow_pickle=False) as d:
+        landmarks = d["landmarks"]
+        return {str(c): landmarks[i] for i, c in enumerate(d["labels"])}
+
+
+def reference_skeletons():
+    """Khung xương mẫu từng chữ (data/reference_skeletons.npz hoặc AI_SKELETON_DATA); {} nếu thiếu.
+
+    Cấp 2 feedback trả khung xương này cho FE vẽ chồng lên tay người học: cổ tay ở gốc,
+    đơn vị = chiều dài lòng bàn tay, x,y dùng được ngay (z chỉ là độ sâu tương đối)."""
+    default = Path(__file__).resolve().parents[1] / "data/reference_skeletons.npz"
+    path = Path(os.environ.get("AI_SKELETON_DATA") or default)
+    if not path.is_file():
+        return {}
+    try:
+        return _load_skeletons(str(path.resolve()))
+    except (ValueError, KeyError, OSError):
+        return {}
 
 
 def orientation3d_templates():
@@ -929,6 +952,8 @@ def feedback(payload: FeedbackRequest):
         max_feedbacks=payload.max_feedbacks,
         component_results=component_results,
     )
+    # Cấp 2: khung xương mẫu; Cấp 3: các bước. Fixed luôn cấp 1 nên không bao giờ có.
+    attach_level2_3(out["feedbacks"], target, reference_skeletons())
     infos = error_infos_from_detection(detection) if source == "feature_templates" else {}
     if looks_like and out["feedbacks"]:
         # Đặt "Tay bạn đang giống chữ X." trước cách sửa của feedback ưu tiên.

@@ -38,7 +38,7 @@ Ví dụ: [integration/feedback_example_request.json](integration/feedback_examp
 | `reason` | Khi `not_evaluated`: `uncertain`, `no_hand`, `invalid_landmarks`, `unsupported_target` |
 | `is_correct` | Gửi BE `is_correct` (`null` khi `not_evaluated`) |
 | `recognition` | `status`, `predicted_label`, `model_confidence`, `stability`… như `/predict/attempt`. Gửi BE `status`, `predicted_sign`, `model_confidence` |
-| `feedbacks[]` | Hiển thị: `message` (dòng chính), `hint` (cách sửa), `level`, `error_type`, `details`, `highlight_landmarks` (điểm cần tô trên tay người học, xem dưới) |
+| `feedbacks[]` | Hiển thị: `message` (dòng chính), `hint` (cách sửa), `level`, `error_type`, `details`, `highlight_landmarks` (điểm cần tô trên tay người học, xem dưới). **Cấp 2** có thêm `visual` = khung xương mẫu (xem "Khung xương mẫu (Cấp 2)"); **Cấp 3** có thêm `steps` = các bước theo thứ tự (xem "Các bước (Cấp 3)") |
 | `feedback_level` | Cấp của feedback đầu tiên → BE `client_feedback_level` |
 | `errors[]` | `{type, severity, details}` → gửi nguyên vào BE `errors` |
 | `history` | **Lưu lại**, gửi ở lượt sau |
@@ -183,6 +183,48 @@ Cách vẽ ở FE: lấy landmarks của frame đang hiển thị (cùng tay đ�
 bằng màu cảnh báo, các điểm khác giữ màu thường. Chỉ số là của landmark gốc, nên dùng được cả khi
 khung hình hiển thị lật gương (chỉ cần lật tọa độ x lúc vẽ như FE đang làm).
 
+### Khung xương mẫu (Cấp 2)
+
+Feedback Cấp 2 có `visual`:
+
+```json
+{"type": "reference_skeleton", "unit": "palm_length", "landmarks": [[x, y, z] × 21]}
+```
+
+- Nguồn: trung vị landmark của **11 người** (ASL-HG 10 + danrasband; grassknoted không còn ảnh
+  landmark nên thiếu) trong `data/reference_skeletons.npz`, tạo bằng
+  `python -m scripts.multisigner_templates skeleton-build --inputs data/features/aslhg.features.npz data/features/danras.features.npz --out data/reference_skeletons.npz`.
+  Đặt `AI_SKELETON_DATA` để dùng file khác; thiếu file → `visual` giữ `null` (FE hiển thị text
+  như Cấp 1, API không lỗi).
+- Cấp 2 trở lên ở chế độ `adaptive` mới có; chế độ `fixed` luôn Cấp 1 nên không bao giờ có `visual`.
+- **J/Z (V2) không có khung xương** (dữ liệu chỉ có chữ tĩnh) → `visual` = `null`, vẫn có `steps` ở Cấp 3.
+
+Cách vẽ ở FE (khung xương mẫu là tay phải, cùng topology MediaPipe 0–20):
+
+```
+scale = ‖learner[9] − learner[0]‖      # chiều dài lòng bàn tay của người học (2D, x+y)
+draw[k] = learner[0] + skeleton[k] × scale
+```
+
+Rồi áp dụng lật gương lúc vẽ như FE vẫn làm với landmark. Vẽ bằng màu khác màu tay người học và
+ghi chú "mẫu tham khảo"; lệch tối đa ~4% kích thước do lấy trung vị giữa các người, chấp nhận được
+khi overlay.
+
+### Các bước (Cấp 3)
+
+Feedback Cấp 3 có `steps`: danh sách câu tiếng Việt theo thứ tự (list of string), FE hiển thị như
+checklist. Sinh theo quy tắc (`attach_level2_3`/`level3_steps` trong `feedback/feedback_generation.py`):
+
+- Hình dạng: câu mẫu chữ (`SIGN_HANDSHAPE_TIPS`) trước, rồi từng việc trong `hint` tách theo câu
+  ("Duỗi thẳng bốn ngón và khép sát nhau, ngón cái gập ngang lòng bàn tay." → "Hãy duỗi ngón trỏ,
+  ngón giữa, ngón áp út và ngón út.");
+- Hướng/vị trí: gợi ý cụ thể trong `hint` tách theo câu;
+- Chuyển động J/Z: cách tạo hình tay trước, rồi gợi ý quỹ đạo ("hãy giữ hình tay và vẽ", "vẽ đủ
+  3 nét");
+- Không bao giờ rỗng: thiếu dữ liệu thì dùng câu chung của thành phần.
+
+Chế độ `fixed` không bao giờ thấy Cấp 2/3.
+
 ### Mẫu chuẩn (từ `feedback-l1-v3`)
 
 `data/error_templates.npz` tạo từ **12 người**: ASL-HG (10 người, Mendeley, CC BY 4.0), grassknoted
@@ -313,15 +355,18 @@ người học **vẫn thấy lỗi giả**. Để dùng feedback thật cần s
 
 `./start-ai.ps1` hoặc `python -m uvicorn api.main:app --port 8001`. Mẫu chuẩn mặc định là
 `data/error_templates.npz` trong repo; đặt `AI_ERROR_TEMPLATE_DATA` để dùng file khác. Thiếu
-mẫu chuẩn thì endpoint vẫn chạy với `diagnosis_source = classifier_only`.
+mẫu chuẩn thì endpoint vẫn chạy với `diagnosis_source = classifier_only`. Khung xương mẫu Cấp 2
+mặc định là `data/reference_skeletons.npz`; đặt `AI_SKELETON_DATA` để dùng file khác, thiếu file
+thì `visual` = `null`.
 
 Kiểm tra: `python -m unittest api.testing.test_feedback_api`.
 
 ## Giới hạn hiện tại
 
 - Cấp tăng sau **3** lần sai liên tiếp cùng thành phần, giảm sau 2 lần đúng (theo
-  `feedback/feedback_adaptation.py`). Báo cáo ghi 2 lần, FE mock đang dùng 1→2→3: cần nhóm chốt.
-- Cấp 2/3 chưa có nội dung từ AI (`visual`, `steps` = `null`). FE dùng ComparePanel/Level3Guide hiện có.
+  `feedback/feedback_adaptation.py`). Đã chốt giữ 3 lần (FE mock đang dùng 1→2→3 cần chỉnh lại).
+- Khung xương mẫu Cấp 2 chỉ từ **11/12 người** mẫu chuẩn (grassknoted không còn ảnh landmark) và
+  chỉ có 24 chữ tĩnh; kích thước lệch tối đa ~4% do trung vị giữa người.
 - Gợi ý theo ngón, hướng 3D và mô tả 4 thành phần mới kiểm tra trên ảnh ASL-HG (ảnh chụp sẵn),
   chưa thử với người học thật qua camera. z của MediaPipe chỉ là độ sâu tương đối, trên webcam có thể nhiễu hơn.
 - So sánh đặc trưng còn báo nhầm nhiều với tay người khác người làm mẫu chuẩn; vì vậy chỉ dùng

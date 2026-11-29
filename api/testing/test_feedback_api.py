@@ -97,6 +97,18 @@ class FeedbackApiTests(unittest.TestCase):
         })
         cls.old_o3_env = os.environ.get("AI_ORIENTATION3D_DATA")
         os.environ["AI_ORIENTATION3D_DATA"] = str(o3_path)
+
+        # Khung xương mẫu tổng hợp cho các chữ dùng trong test (nội dung Cấp 2).
+        hand = np.zeros((21, 3))
+        hand[9] = (0.0, 1.0, 0.0)
+        letters = ["A", "B", "D", "K"]
+        skeleton_path = Path(cls.tmp.name) / "skeletons.npz"
+        np.savez_compressed(
+            skeleton_path, labels=np.array(letters),
+            landmarks=np.stack([hand] * len(letters)),
+        )
+        cls.old_skeleton_env = os.environ.get("AI_SKELETON_DATA")
+        os.environ["AI_SKELETON_DATA"] = str(skeleton_path)
         cls.client_cm = TestClient(app)
         cls.client = cls.client_cm.__enter__()
 
@@ -111,6 +123,10 @@ class FeedbackApiTests(unittest.TestCase):
             os.environ.pop("AI_ORIENTATION3D_DATA", None)
         else:
             os.environ["AI_ORIENTATION3D_DATA"] = cls.old_o3_env
+        if cls.old_skeleton_env is None:
+            os.environ.pop("AI_SKELETON_DATA", None)
+        else:
+            os.environ["AI_SKELETON_DATA"] = cls.old_skeleton_env
         cls.tmp.cleanup()
 
     def post(self, target="B", **extra):
@@ -253,6 +269,61 @@ class FeedbackApiTests(unittest.TestCase):
                 levels.append(body["feedback_level"])
                 history = body["history"]
             self.assertEqual(levels, expected, mode)
+
+    # ---- nội dung Cấp 2/3 (visual / steps) ----
+    def _escalate(self, target="B", rounds=3, mode="adaptive"):
+        history, bodies = {}, []
+        for _ in range(rounds):
+            body = self.post(target, mode=mode, history=history)
+            bodies.append(body)
+            history = body["history"]
+        return bodies
+
+    def test_level2_includes_reference_skeleton(self):
+        last = self._escalate()[-1]
+        fb = last["feedbacks"][0]
+        self.assertEqual(fb["level"], 2)
+        self.assertEqual(last["feedback_level"], 2)
+        visual = fb["visual"]
+        self.assertEqual(visual["type"], "reference_skeleton")
+        self.assertEqual(visual["unit"], "palm_length")
+        self.assertEqual(len(visual["landmarks"]), 21)
+        self.assertTrue(all(len(p) == 3 for p in visual["landmarks"]))
+
+    def test_fixed_mode_never_gets_visual(self):
+        for body in self._escalate(mode="fixed"):
+            self.assertIsNone(body["feedbacks"][0]["visual"])
+
+    def test_level3_includes_steps(self):
+        last = self._escalate(rounds=6)[-1]["feedbacks"][0]
+        self.assertEqual(last["level"], 3)
+        self.assertTrue(last["steps"])
+        self.assertTrue(all(isinstance(s, str) and s.endswith(".") for s in last["steps"]))
+
+    def test_jz_visual_stays_null(self):
+        frames = json.loads((ROOT / "integration/jz_example_request.json").read_text(encoding="utf-8"))
+        still = frames["frames"][0]["landmarks"]
+        for frame in frames["frames"]:
+            frame["landmarks"] = still
+        frames["target_label"] = "J"
+        history = {}
+        for _ in range(3):
+            body = self.client.post(
+                "/api/v1/ai/feedback", json={**frames, "history": history}
+            ).json()
+            history = body["history"]
+        self.assertEqual(body["feedbacks"][0]["level"], 2)
+        self.assertIsNone(body["feedbacks"][0]["visual"])
+
+    def test_missing_skeleton_data_keeps_visual_null(self):
+        saved = os.environ["AI_SKELETON_DATA"]
+        os.environ["AI_SKELETON_DATA"] = str(Path(self.tmp.name) / "missing.npz")
+        try:
+            last = self._escalate()[-1]["feedbacks"][0]
+            self.assertEqual(last["level"], 2)
+            self.assertIsNone(last["visual"])
+        finally:
+            os.environ["AI_SKELETON_DATA"] = saved
 
     def test_not_evaluated_cases_keep_history(self):
         history = self.post("B")["history"]

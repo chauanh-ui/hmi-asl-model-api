@@ -10,9 +10,8 @@ Input (do FeedbackManager truyền vào):
 
 Output: dict JSON-serializable để manager gửi lên FE (xem generate_feedback).
 
-Hiện mới hiện thực đầy đủ Cấp 1 (text + gợi ý sửa ngắn). Cấp 2/3 trả về cùng
-nội dung text của Cấp 1 và để trống "visual"/"steps" cho tới khi có nội dung
-hình ảnh/hướng dẫn từng bước.
+Cấp 1 (text + gợi ý sửa ngắn) do generate_feedback sinh; Cấp 2 (khung xương mẫu)
+và Cấp 3 (các bước) điền bằng attach_level2_3 sau khi manager chọn được cấp.
 
 Không dùng LLM: nội dung sinh theo quy tắc cố định để kết quả tái hiện được và
 so sánh công bằng giữa điều kiện Fixed và Adaptive (báo cáo mục 5.4).
@@ -491,10 +490,48 @@ def generate_feedback(component, level, error_info=None, target=None, version="V
         "highlight_landmarks": (
             highlight_landmarks(component, fingers, target) if hint_source == "deviation" else []
         ),
-        # Cấp 2/3 chưa có nội dung trực quan; FE hiển thị text như Cấp 1.
+        # Cấp 2/3 điền sau bằng attach_level2_3 (cần khung xương mẫu, xem main.py).
         "visual": None,
         "steps": None,
     }
+
+
+def level3_steps(fb, target):
+    """Các bước Cấp 3: câu tạo hình mẫu (H/M) trước, rồi từng việc trong hint."""
+    target = (target or "").upper()
+    steps = []
+    tip = SIGN_HANDSHAPE_TIPS.get(target)
+    if tip and fb.get("component") in ("H", "M"):
+        steps.append(tip)
+    hint = fb.get("hint") or ""
+    if hint and hint not in steps:
+        steps.extend(
+            clause.strip() if clause.strip().endswith(".") else clause.strip() + "."
+            for clause in hint.split(". ")
+            if clause.strip()
+        )
+    if not steps:
+        steps.append(tip or GENERIC_HINTS.get(fb.get("component"), fb.get("message") or ""))
+    return steps
+
+
+def attach_level2_3(feedbacks, target, skeletons=None):
+    """Điền nội dung Cấp 2 (khung xương mẫu) và Cấp 3 (các bước) vào feedbacks.
+
+    feedbacks: list dict do evaluate_attempt trả về (sửa tại chỗ); skeletons:
+    {chữ: (21,3) khung xương mẫu} của api.main.reference_skeletons — thiếu hoặc
+    chữ không có (J/Z) thì Cấp 2 giữ visual null, FE hiển thị text như Cấp 1."""
+    skeleton = (skeletons or {}).get((target or "").upper())
+    for fb in feedbacks:
+        if fb.get("level") == 2 and skeleton is not None:
+            fb["visual"] = {
+                "type": "reference_skeleton",
+                "unit": "palm_length",
+                "landmarks": [[float(v) for v in p] for p in skeleton],
+            }
+        elif fb.get("level") == 3:
+            fb["steps"] = level3_steps(fb, target)
+    return feedbacks
 
 
 def component_results_from_detection(detection, threshold_score=None):
