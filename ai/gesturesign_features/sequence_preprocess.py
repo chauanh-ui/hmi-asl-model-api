@@ -34,6 +34,8 @@ def _validate_options(
     motion_threshold: float,
     trim_padding: int,
     max_missing_ratio: float,
+    image_width: float,
+    image_height: float,
 ) -> None:
     if not np.isfinite(fps) or fps <= 0:
         raise ValueError("fps must be a positive finite number")
@@ -49,6 +51,10 @@ def _validate_options(
         raise ValueError("trim_padding cannot be negative")
     if not np.isfinite(max_missing_ratio) or not 0 <= max_missing_ratio <= 1:
         raise ValueError("max_missing_ratio must be between 0 and 1")
+    if not np.isfinite(image_width) or image_width <= 0:
+        raise ValueError("image_width must be a positive finite number")
+    if not np.isfinite(image_height) or image_height <= 0:
+        raise ValueError("image_height must be a positive finite number")
 
 
 def _hand_presence(frames: FloatFrames, start: int) -> npt.NDArray[np.bool_]:
@@ -105,11 +111,13 @@ def _interpolate_short_hand_gaps(
     return filled, effective_presence
 
 
-def _shoulder_scale(frames: FloatFrames) -> float:
+def _shoulder_scale(frames: FloatFrames, x_scale: float = 1.0) -> float:
     pose = frames[:, lm.POSE_START : lm.POSE_START + lm.N_POSE, :2]
     left = pose[:, lm.POSE_LEFT_SHOULDER]
     right = pose[:, lm.POSE_RIGHT_SHOULDER]
-    widths = np.linalg.norm(right - left, axis=1)
+    shoulder = right - left
+    shoulder[:, 0] *= x_scale
+    widths = np.linalg.norm(shoulder, axis=1)
     valid_widths = widths[np.isfinite(widths) & (widths > 1e-6)]
     if valid_widths.size:
         return float(np.median(valid_widths))
@@ -117,7 +125,9 @@ def _shoulder_scale(frames: FloatFrames) -> float:
     palm = frames[:, lm.LEFT_HAND_START : lm.LEFT_HAND_START + lm.N_HAND, :2]
     wrist = palm[:, lm.HAND_WRIST]
     middle = palm[:, lm.HAND_MIDDLE_MCP]
-    lengths = np.linalg.norm(middle - wrist, axis=1)
+    finger = middle - wrist
+    finger[:, 0] *= x_scale
+    lengths = np.linalg.norm(finger, axis=1)
     valid_lengths = lengths[np.isfinite(lengths) & (lengths > 1e-6)]
     if valid_lengths.size:
         return float(np.median(valid_lengths))
@@ -125,13 +135,17 @@ def _shoulder_scale(frames: FloatFrames) -> float:
 
 
 def _wrist_activity(
-    frames: FloatFrames, hand_presence: npt.NDArray[np.bool_], fps: float
+    frames: FloatFrames,
+    hand_presence: npt.NDArray[np.bool_],
+    fps: float,
+    x_scale: float = 1.0,
 ) -> npt.NDArray[np.float64]:
     activity = np.zeros(len(frames), dtype=np.float64)
-    scale = _shoulder_scale(frames)
+    scale = _shoulder_scale(frames, x_scale)
 
     for hand_index, start in enumerate((lm.LEFT_HAND_START, lm.RIGHT_HAND_START)):
         wrist = frames[:, start + lm.HAND_WRIST, :2].astype(np.float64)
+        wrist[:, 0] *= x_scale
         valid = hand_presence[:, hand_index] & np.isfinite(wrist).all(axis=1)
         for frame_index in range(1, len(frames)):
             if valid[frame_index - 1] and valid[frame_index]:
@@ -180,6 +194,9 @@ def preprocess_sequence(
     motion_threshold: float = 0.15,
     trim_padding: int = 2,
     max_missing_ratio: float = 0.5,
+    *,
+    image_width: float,
+    image_height: float,
 ) -> SequencePreprocessResult:
     """Trim, repair, smooth, and resample a [T, 543, 3] landmark sequence.
 
@@ -187,7 +204,9 @@ def preprocess_sequence(
     bounded gaps in either hand are linearly filled up to ``max_gap`` frames.
     Longer gaps remain missing; if missing-hand coverage exceeds
     ``max_missing_ratio`` inside the trimmed interval, the result is ``no_hand``.
-    Duration is measured over the trimmed input frame span before resampling.
+    ``image_width`` and ``image_height`` correct aspect ratio when measuring
+    motion; returned landmark coordinates remain unchanged. Duration is
+    measured over the trimmed input frame span before resampling.
     """
     _validate_options(
         fps,
@@ -197,6 +216,8 @@ def preprocess_sequence(
         motion_threshold,
         trim_padding,
         max_missing_ratio,
+        image_width,
+        image_height,
     )
     sequence = np.asarray(frames, dtype=np.float32)
     if sequence.ndim != 3 or sequence.shape[1] < lm.N_POINTS or sequence.shape[2] < 2:
@@ -216,7 +237,9 @@ def preprocess_sequence(
         return SequencePreprocessResult("no_hand", empty, None, source_count, 0, 0)
 
     repaired, effective_presence = _interpolate_short_hand_gaps(sequence, max_gap)
-    activity = _wrist_activity(repaired, effective_presence, fps)
+    activity = _wrist_activity(
+        repaired, effective_presence, fps, image_width / image_height
+    )
     active = np.flatnonzero(activity >= motion_threshold)
 
     first_present = int(np.flatnonzero(any_hand)[0])

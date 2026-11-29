@@ -28,6 +28,31 @@ def _sequence(frame_count):
 
 
 class SequencePreprocessTests(unittest.TestCase):
+    def test_motion_trimming_is_invariant_to_image_aspect_ratio(self):
+        pixel_frames = _sequence(20)
+        pixel_frames[:, :, :2] *= np.array([640, 480], dtype=np.float32)
+        frames_4_3 = pixel_frames.copy()
+        frames_4_3[:, :, :2] /= np.array([640, 480], dtype=np.float32)
+        frames_16_9 = pixel_frames.copy()
+        frames_16_9[:, :, :2] /= np.array([1920, 1080], dtype=np.float32)
+        options = {
+            "fps": 30,
+            "target_frames": 20,
+            "motion_threshold": 0.15,
+            "trim_padding": 0,
+            "smoothing_window": 1,
+        }
+
+        result_4_3 = preprocess_sequence(
+            frames_4_3, image_width=640, image_height=480, **options
+        )
+        result_16_9 = preprocess_sequence(
+            frames_16_9, image_width=1920, image_height=1080, **options
+        )
+
+        self.assertEqual(result_4_3.trim_start, result_16_9.trim_start)
+        self.assertEqual(result_4_3.trim_end, result_16_9.trim_end)
+
     def test_trims_static_edges_and_returns_fixed_length_and_duration(self):
         frames = _sequence(20)
 
@@ -38,6 +63,8 @@ class SequencePreprocessTests(unittest.TestCase):
             motion_threshold=0.15,
             trim_padding=0,
             smoothing_window=1,
+            image_width=640,
+            image_height=480,
         )
 
         self.assertEqual(result.status, "ok")
@@ -61,6 +88,8 @@ class SequencePreprocessTests(unittest.TestCase):
             max_gap=2,
             motion_threshold=1000,
             smoothing_window=1,
+            image_width=640,
+            image_height=480,
         )
 
         self.assertEqual(result.status, "ok")
@@ -83,6 +112,8 @@ class SequencePreprocessTests(unittest.TestCase):
             motion_threshold=1000,
             max_missing_ratio=0.25,
             smoothing_window=1,
+            image_width=640,
+            image_height=480,
         )
 
         self.assertEqual(result.status, "no_hand")
@@ -100,6 +131,8 @@ class SequencePreprocessTests(unittest.TestCase):
             target_frames=9,
             motion_threshold=1000,
             smoothing_window=3,
+            image_width=640,
+            image_height=480,
         )
 
         self.assertEqual(result.status, "ok")

@@ -11,12 +11,23 @@ from errors.orientation import (
     N_ORIENTATION_FEATURES,
     ORIENTATION_FEATURES,
 )
+from features.feature_extraction import (
+    FEATURE_COUNT_V2,
+    V2_ARM_START,
+    V2_BILATERAL_START,
+    V2_FACE_START,
+    V2_HANDSHAPE_START,
+    V2_LOCAL_TIPS_START,
+    V2_MASK_START,
+)
+from ai.gesturesign_features.features import feature_layout
 
 HANDSHAPE_COUNT = len(HANDSHAPE_FEATURES)
 LOCATION_START = HANDSHAPE_COUNT + N_ORIENTATION_FEATURES
 MOVEMENT_START = LOCATION_START + N_LOCATION_FEATURES
 FEATURE_COUNT = MOVEMENT_START + 3
 SCHEMA_VERSION = 1
+SCHEMA_VERSION_V2 = 2
 
 GROUPS = {
     "handshape": np.arange(0, HANDSHAPE_COUNT),
@@ -25,6 +36,29 @@ GROUPS = {
     "movement": np.arange(MOVEMENT_START, FEATURE_COUNT),
 }
 GROUPS_WITH_DURATION = (*GROUPS, "duration")
+_V2_LAYOUT = feature_layout("hands_pose_lips")
+GROUPS_V2 = {
+    "handshape": np.concatenate(
+        [
+            np.arange(_V2_LAYOUT.dominant_local.start, _V2_LAYOUT.dominant_local.stop),
+            np.arange(_V2_LAYOUT.other_local.start, _V2_LAYOUT.other_local.stop),
+            np.arange(V2_HANDSHAPE_START, V2_HANDSHAPE_START + 16),
+            np.arange(V2_LOCAL_TIPS_START, V2_LOCAL_TIPS_START + 20),
+        ]
+    ),
+    "orientation": np.arange(V2_ARM_START, V2_ARM_START + 6),
+    "location": np.concatenate(
+        [
+            np.arange(_V2_LAYOUT.positions.start, _V2_LAYOUT.positions.stop),
+            np.arange(V2_BILATERAL_START, V2_BILATERAL_START + 4),
+            np.arange(V2_FACE_START, V2_FACE_START + 40),
+            np.arange(_V2_LAYOUT.presence.start, _V2_LAYOUT.presence.stop),
+            np.arange(V2_MASK_START, V2_MASK_START + 6),
+        ]
+    ),
+    "movement": np.arange(_V2_LAYOUT.velocity.start, _V2_LAYOUT.velocity.stop),
+}
+GROUPS_WITH_DURATION_V2 = (*GROUPS_V2, "duration")
 WEIGHTS = {
     "handshape": 0.35,
     "orientation": 0.15,
@@ -32,13 +66,27 @@ WEIGHTS = {
     "movement": 0.2,
     "duration": 0.1,
 }
+WEIGHTS_V2 = WEIGHTS.copy()
 
 STD_MIN = np.full(FEATURE_COUNT, 0.05, dtype=float)
 STD_MIN[:25] = 0.02
 STD_MIN[LOCATION_START:MOVEMENT_START] = 0.02
 STD_MIN[MOVEMENT_START:] = 0.01
+STD_MIN_V2 = np.full(FEATURE_COUNT_V2, 0.05, dtype=float)
+STD_MIN_V2[: _V2_LAYOUT.positions.stop] = 0.02
+STD_MIN_V2[_V2_LAYOUT.velocity] = 0.01
 DURATION_STD_MIN = 0.05
 MOVEMENT_GLOBAL_STD_MIN = np.array([0.01, 0.02, 0.02, 0.02], dtype=float)
+MOVEMENT_FEATURES_V2 = {
+    0: {
+        "feature": "mean_wrist_speed",
+        "unit": "shoulder_widths_per_second",
+        "scale": 1.0,
+    },
+    1: {"feature": "wrist_path_length", "unit": "shoulder_widths", "scale": 1.0},
+    2: {"feature": "wrist_displacement_x", "unit": "shoulder_widths", "scale": 1.0},
+    3: {"feature": "wrist_displacement_y", "unit": "shoulder_widths", "scale": 1.0},
+}
 
 FEATURES = {
     **HANDSHAPE_FEATURES,
@@ -68,6 +116,81 @@ FEATURES = {
         "scale": 1.0,
     },
 }
+FEATURES_V2 = {
+    index: {"feature": f"holistic_feature_{index}", "unit": "normalized"}
+    for index in range(FEATURE_COUNT_V2)
+}
+_V2_EXTRA_NAMES = (
+    *(f"{side}_{feature}" for side in ("dominant", "other") for feature in (
+        "elbow_angle",
+        "forearm_x",
+        "forearm_y",
+    )),
+    *(
+        f"{side}_{feature}"
+        for side in ("dominant", "other")
+        for feature in (
+            "thumb_curvature",
+            "index_curvature",
+            "middle_curvature",
+            "ring_curvature",
+            "pinky_curvature",
+            "thumb_to_index_mcp",
+            "thumb_to_middle_mcp",
+            "thumb_to_pinky_mcp",
+        )
+    ),
+    *(
+        f"{side}_{point}_{axis}_local"
+        for side in ("dominant", "other")
+        for point in ("thumb", "index", "middle", "ring", "pinky")
+        for axis in ("x", "y")
+    ),
+    "dominant_other_wrist_x",
+    "dominant_other_wrist_y",
+    "dominant_other_wrist_distance",
+    "dominant_other_middle_tip_distance",
+    *(
+        f"{side}_{point}_{anchor}_{axis}"
+        for side in ("dominant", "other")
+        for point in ("wrist", "middle_tip")
+        for anchor in ("forehead", "nose", "eyes", "mouth", "chin")
+        for axis in ("x", "y")
+    ),
+    "dominant_local_frame_valid",
+    "other_local_frame_valid",
+    "dominant_arm_present",
+    "other_arm_present",
+    "both_hands_present",
+    "face_anchors_present",
+)
+for index, name in enumerate(_V2_EXTRA_NAMES, start=_V2_LAYOUT.sequence_dim):
+    FEATURES_V2[index] = {"feature": name, "unit": "normalized"}
+if len(_V2_EXTRA_NAMES) != FEATURE_COUNT_V2 - _V2_LAYOUT.sequence_dim:
+    raise RuntimeError("v2 feature metadata does not match the feature layout")
+_v2_group_indices = np.concatenate(tuple(GROUPS_V2.values()))
+if (
+    len(_v2_group_indices) != FEATURE_COUNT_V2
+    or not np.array_equal(np.sort(_v2_group_indices), np.arange(FEATURE_COUNT_V2))
+):
+    raise RuntimeError("v2 feature groups must cover every feature exactly once")
+
+_FEATURE_COUNTS = {
+    SCHEMA_VERSION: FEATURE_COUNT,
+    SCHEMA_VERSION_V2: FEATURE_COUNT_V2,
+}
+_STD_MINS = {SCHEMA_VERSION: STD_MIN, SCHEMA_VERSION_V2: STD_MIN_V2}
+_GROUPS = {SCHEMA_VERSION: GROUPS, SCHEMA_VERSION_V2: GROUPS_V2}
+_GROUPS_WITH_DURATION = {
+    SCHEMA_VERSION: GROUPS_WITH_DURATION,
+    SCHEMA_VERSION_V2: GROUPS_WITH_DURATION_V2,
+}
+_FEATURES = {SCHEMA_VERSION: FEATURES, SCHEMA_VERSION_V2: FEATURES_V2}
+_WEIGHTS = {SCHEMA_VERSION: WEIGHTS, SCHEMA_VERSION_V2: WEIGHTS_V2}
+_MOVEMENT_FEATURES = {
+    SCHEMA_VERSION: MOVEMENT_FEATURES,
+    SCHEMA_VERSION_V2: MOVEMENT_FEATURES_V2,
+}
 
 
 # kiểm tra tính hợp lệ của dữ liệu template trước khi đưa vào hệ thống nhận diện chữ ký hiệu động
@@ -81,7 +204,16 @@ Có giá trị hợp lý để sử dụng trong quá trình so sánh đặc tr�
 
 
 def _validate_template_arrays(
-    labels, means, stds, duration_means, duration_stds, movement_means, movement_stds
+    labels,
+    means,
+    stds,
+    duration_means,
+    duration_stds,
+    movement_means,
+    movement_stds,
+    *,
+    feature_count=FEATURE_COUNT,
+    std_min=STD_MIN,
 ):
     labels = np.asarray(labels)
     means = np.asarray(means, dtype=float)
@@ -99,9 +231,9 @@ def _validate_template_arrays(
     if (
         means.ndim != 3
         or means.shape[0] != len(labels)
-        or means.shape[2] != FEATURE_COUNT
+        or means.shape[2] != feature_count
     ):
-        raise ValueError(f"means phải có dạng (số_nhãn, T, {FEATURE_COUNT})")
+        raise ValueError(f"means phải có dạng (số_nhãn, T, {feature_count})")
     if means.shape[1] < 1 or stds.shape != means.shape:
         raise ValueError("stds phải cùng shape với means và T phải dương")
     n_labels = len(labels)
@@ -132,7 +264,7 @@ def _validate_template_arrays(
     return {
         "labels": np.asarray(label_names),
         "means": means,
-        "stds": np.maximum(stds, STD_MIN[None, None, :]),
+        "stds": np.maximum(stds, std_min[None, None, :]),
         "duration_means": duration_means,
         "duration_stds": np.maximum(duration_stds, DURATION_STD_MIN),
         "movement_means": movement_means,
@@ -157,7 +289,8 @@ def load_templates(path):
         missing = required - set(data.files)
         if missing:
             raise ValueError(f"Template thiếu mảng: {', '.join(sorted(missing))}")
-        if int(np.asarray(data["schema_version"]).item()) != SCHEMA_VERSION:
+        schema_version = int(np.asarray(data["schema_version"]).item())
+        if schema_version not in _FEATURE_COUNTS:
             raise ValueError("Phiên bản schema template không được hỗ trợ")
         templates = _validate_template_arrays(
             data["labels"],
@@ -167,7 +300,11 @@ def load_templates(path):
             data["duration_stds"],
             data["movement_means"],
             data["movement_stds"],
+            feature_count=_FEATURE_COUNTS[schema_version],
+            std_min=_STD_MINS[schema_version],
         )
+        templates["schema_version"] = np.asarray(schema_version, dtype=np.int64)
+        templates["feature_count"] = _FEATURE_COUNTS[schema_version]
         target_frames = np.asarray(
             data["target_frames"]
             if "target_frames" in data
@@ -264,7 +401,43 @@ def _align_to_template(sequence, reference, scale):
 
 
 # tính toán các đặc trưng chuyển động từ chuỗi đầu vào
-def _sequence_movement(features):
+def _sequence_movement(
+    features, schema_version=SCHEMA_VERSION, duration_seconds=None
+):
+    if schema_version == SCHEMA_VERSION_V2:
+        velocity = features[:, _V2_LAYOUT.velocity]
+        dominant_present = (
+            features[:, _V2_LAYOUT.presence.start] > 0.5
+        )
+        if len(velocity) > 1:
+            transitions = velocity[1:]
+            valid_frames = dominant_present[1:] & dominant_present[:-1]
+        else:
+            transitions = velocity
+            valid_frames = dominant_present
+        if not len(transitions):
+            return np.full(N_MOVEMENT_FEATURES, np.nan, dtype=float)
+        wrist_delta = transitions[:, :2]
+        valid = np.isfinite(wrist_delta).all(axis=1) & valid_frames
+        if not valid.any():
+            return np.full(N_MOVEMENT_FEATURES, np.nan, dtype=float)
+        wrist_delta = wrist_delta[valid]
+        speed = np.linalg.norm(wrist_delta, axis=1)
+        frame_interval = (
+            float(duration_seconds) / (len(features) - 1)
+            if duration_seconds is not None and len(features) > 1
+            else 1.0
+        )
+        return np.array(
+            [
+                speed.mean(),
+                (speed * frame_interval).sum(),
+                (wrist_delta[:, 0] * frame_interval).sum(),
+                (wrist_delta[:, 1] * frame_interval).sum(),
+            ],
+            dtype=float,
+        )
+
     movement = features[:, MOVEMENT_START:FEATURE_COUNT]
     transitions = movement[1:] if len(movement) > 1 else movement
     valid = np.isfinite(transitions).all(axis=1)
@@ -283,30 +456,49 @@ def _sequence_movement(features):
 
 
 # trích xuất dữ liệu đầu vào từ chuỗi đặc trưng hoặc mapping mẫu trước khi ddauw vào quá trình nhận diện haowjc đánh giá lỗi
-def _extract_sample_input(x, duration_seconds, movement_features):
+def _extract_sample_input(
+    x, duration_seconds, movement_features, schema_version=SCHEMA_VERSION
+):
     if isinstance(x, Mapping):  # kiểm tra dữ liệu đầu vào
         sample = x
+        sample_schema = sample.get("schema_version", schema_version)
+        if sample_schema != schema_version:
+            raise ValueError(
+                f"sample có schema {sample_schema}, cần schema {schema_version}"
+            )
         x = sample.get("features")
         duration_seconds = sample.get("duration_seconds", duration_seconds)
         movement_features = sample.get(
             "movement_features", sample.get("movement", movement_features)
         )
     sequence = np.asarray(x, dtype=float)
-    if sequence.ndim != 2 or sequence.shape[1] != FEATURE_COUNT:
-        raise ValueError(f"features phải có dạng (T, {FEATURE_COUNT})")
+    feature_count = _FEATURE_COUNTS[schema_version]
+    if sequence.ndim != 2 or sequence.shape[1] != feature_count:
+        raise ValueError(f"features phải có dạng (T, {feature_count})")
     if sequence.shape[0] == 0:
         return sequence, duration_seconds, movement_features
+    if duration_seconds is not None:
+        duration_seconds = float(duration_seconds)
+        if not np.isfinite(duration_seconds) or duration_seconds < 0:
+            raise ValueError("duration_seconds phải hữu hạn và không âm")
+    if (
+        schema_version == SCHEMA_VERSION_V2
+        and movement_features is None
+        and duration_seconds is None
+        and len(sequence) > 1
+    ):
+        raise ValueError(
+            "duration_seconds cần có để tính movement_features cho schema v2"
+        )
     if movement_features is None:
-        movement_features = _sequence_movement(sequence)
+        movement_features = _sequence_movement(
+            sequence, schema_version, duration_seconds
+        )
     movement_features = np.asarray(movement_features, dtype=float)
     if movement_features.shape != (N_MOVEMENT_FEATURES,):
         raise ValueError(
             f"movement_features phải có đúng {N_MOVEMENT_FEATURES} giá trị"
         )
-    if duration_seconds is not None:
-        duration_seconds = float(duration_seconds)
-        if not np.isfinite(duration_seconds) or duration_seconds < 0:
-            raise ValueError("duration_seconds phải hữu hạn và không âm")
     return sequence, duration_seconds, movement_features
 
 
@@ -320,11 +512,13 @@ def _score(z):
 
 
 # Xác định đặc trưng bị sai lệch nhiều nhất (một cái), xảy ra ở frame nào và sai lệch bao nhiêu.
-def _temporal_deviation(z, actual, reference, feature_indices, names):
+def _temporal_deviation(
+    z, actual, reference, feature_indices, names, feature_metadata=FEATURES
+):
     flat_index = int(np.argmax(np.abs(z)))
     time_index, local_feature = np.unravel_index(flat_index, z.shape)
     feature_index = int(feature_indices[local_feature])
-    metadata = FEATURES[feature_index]
+    metadata = feature_metadata[feature_index]
     scale = metadata.get("scale", 1.0)
     deviation = {
         "feature": (names or {}).get(feature_index, metadata["feature"]),
@@ -370,26 +564,45 @@ def detect_errors(
     duration_seconds=None,  # thời gian thực hiện động tác
     movement_features=None,  # đặc trưng chuyển động
 ):
-    """Compare a [T, FEATURE_COUNT] sample against a DTW-aligned label template.
+    """Compare a sample against a DTW-aligned schema-matched label template.
 
     ``x`` may be the feature matrix or a sample mapping containing ``features``,
     ``duration_seconds``, and ``movement_features``.
     """
-    unknown_groups = set(use) - set(GROUPS_WITH_DURATION)  # kiểm tra nhóm
-    if unknown_groups:
-        raise ValueError(
-            f"Nhóm đặc trưng chưa được hỗ trợ: {', '.join(sorted(unknown_groups))}"
-        )
     if not use:
         raise ValueError("use phải chứa ít nhất một nhóm đặc trưng")
     if target not in templates["labels"].tolist():
         raise KeyError(target)
+    schema_version = int(templates.get("schema_version", SCHEMA_VERSION))
+    if schema_version not in _FEATURE_COUNTS:
+        raise ValueError("Phiên bản schema template không được hỗ trợ")
+    groups = _GROUPS[schema_version]
+    groups_with_duration = _GROUPS_WITH_DURATION[schema_version]
+    feature_metadata = _FEATURES[schema_version]
+    group_weights = _WEIGHTS[schema_version]
+    movement_metadata = _MOVEMENT_FEATURES[schema_version]
+    unknown_groups = set(use) - set(groups_with_duration)
+    if unknown_groups:
+        raise ValueError(
+            f"Nhóm đặc trưng chưa được hỗ trợ: {', '.join(sorted(unknown_groups))}"
+        )
 
     # kiểm tra dữ liệu đầu vào
     sequence, duration_seconds, movement_features = _extract_sample_input(
-        x, duration_seconds, movement_features
+        x, duration_seconds, movement_features, schema_version
     )
-    if sequence.shape[0] == 0 or not np.isfinite(sequence).all():
+    has_hand = True
+    if schema_version == SCHEMA_VERSION_V2 and sequence.shape[0]:
+        presence_indices = (
+            _V2_LAYOUT.presence.start,
+            _V2_LAYOUT.presence.start + 1,
+        )
+        has_hand = bool((sequence[:, presence_indices] > 0.5).any())
+    if (
+        sequence.shape[0] == 0
+        or not np.isfinite(sequence).all()
+        or not has_hand
+    ):
         return {
             "score": None,
             "components": {group: {"score": None, "deviations": []} for group in use},
@@ -412,7 +625,7 @@ def detect_errors(
     aligned, dtw_distance = _align_to_template(
         sequence,
         reference,
-        np.maximum(std, STD_MIN[None, :]),
+        np.maximum(std, _STD_MINS[schema_version][None, :]),
     )
     z = (aligned - reference) / std  # Tính Z-score cho từng đặc trưng tại từng frame.
     result = {"components": {}, "dtw_distance": round(dtw_distance, 4)}
@@ -443,7 +656,7 @@ def detect_errors(
             }
             continue
 
-        indices = GROUPS[group]
+        indices = groups[group]
         group_z = z[:, indices]
         group_score = _score(group_z)
         deviations = []
@@ -463,11 +676,12 @@ def detect_errors(
                             reference[:, indices],
                             indices,
                             names,
+                            feature_metadata,
                         )
                     )
             elif np.max(np.abs(movement_z)) > 2:
                 movement_index = int(np.argmax(np.abs(movement_z)))
-                metadata = MOVEMENT_FEATURES[movement_index]
+                metadata = movement_metadata[movement_index]
                 scale = metadata.get("scale", 1.0)
                 deviations.append(
                     {
@@ -500,6 +714,7 @@ def detect_errors(
                     reference[:, indices],
                     indices,
                     names,
+                    feature_metadata,
                 )
             )
         result["components"][group] = {
@@ -508,7 +723,7 @@ def detect_errors(
         }
 
     # tính điểm chung, điểm tùy vào nhóm nòa có trọng số lớn hơn WEIGHTS
-    weights = np.array([WEIGHTS[group] for group in use], dtype=float)
+    weights = np.array([group_weights[group] for group in use], dtype=float)
     scores = np.array(
         [result["components"][group]["score"] for group in use], dtype=float
     )

@@ -6,7 +6,9 @@ import numpy as np
 
 from errors.error_detection_dynamic import (
     FEATURE_COUNT,
+    FEATURE_COUNT_V2,
     MOVEMENT_START,
+    SCHEMA_VERSION_V2,
     STD_MIN,
     detect_errors,
     load_templates,
@@ -72,6 +74,8 @@ class DynamicTemplateTests(unittest.TestCase):
             signer_id="signer-1",
             target_frames=8,
             preprocess_options={"smoothing_window": 1},
+            image_width=1920,
+            image_height=1080,
         )
 
         self.assertEqual(sample["features"].shape, (8, FEATURE_COUNT))
@@ -139,6 +143,59 @@ class DynamicTemplateTests(unittest.TestCase):
             result["components"]["duration"]["deviations"][0]["feature"],
             "duration",
         )
+
+    def test_v2_samples_build_and_round_trip_versioned_templates(self):
+        sample = make_feature_sample(
+            _raw_landmark_sequence(),
+            fps=30,
+            label="HELLO",
+            signer_id="signer-1",
+            target_frames=8,
+            preprocess_options={"smoothing_window": 1},
+            image_width=1920,
+            image_height=1080,
+            schema_version=SCHEMA_VERSION_V2,
+        )
+        templates = build_dynamic_templates(
+            [sample], target_frames=6, schema_version=SCHEMA_VERSION_V2
+        )
+
+        self.assertEqual(sample["features"].shape, (8, FEATURE_COUNT_V2))
+        self.assertEqual(int(templates["schema_version"]), SCHEMA_VERSION_V2)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "templates-v2.npz"
+            save_templates(path, templates)
+            loaded = load_templates(path)
+            result = detect_errors(
+                sample,
+                "HELLO",
+                loaded,
+            )
+
+        self.assertEqual(int(loaded["schema_version"]), SCHEMA_VERSION_V2)
+        self.assertEqual(loaded["means"].shape, (1, 6, FEATURE_COUNT_V2))
+        self.assertIn("location", result["components"])
+        self.assertTrue(0 <= result["score"] <= 100)
+        with self.assertRaises(ValueError):
+            build_dynamic_templates([sample], target_frames=6)
+        with self.assertRaises(ValueError):
+            detect_errors(
+                {**sample, "schema_version": 1},
+                "HELLO",
+                loaded,
+            )
+        no_hand = detect_errors(
+            {
+                "features": np.zeros_like(sample["features"]),
+                "duration_seconds": sample["duration_seconds"],
+                "movement_features": np.zeros(4),
+                "schema_version": SCHEMA_VERSION_V2,
+            },
+            "HELLO",
+            loaded,
+        )
+        self.assertEqual(no_hand["errors"], ["no_hand"])
 
 
 if __name__ == "__main__":

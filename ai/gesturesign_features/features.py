@@ -27,6 +27,8 @@ Bump ``FEATURE_VERSION`` whenever the output changes; the browser refuses a
 model whose ``featureVersion`` it does not implement.
 """
 
+from __future__ import annotations
+
 # biến các landmark thành bộ đặc trưng (features) để đưa vào model nhận diện ngôn ngữ ký hiệu
 """
 Bước 1. Chọn các landmark cần thiết
@@ -43,7 +45,6 @@ Bước 5. Xử lý dữ liệu thiếu và bổ sung presence flag
 - face mesh: 11 điểm (mũi, mắt, tai, vai, khuỷu, cổ tay )
 -
 """
-from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal, get_args

@@ -11,10 +11,14 @@ from ai.gesturesign_features.sequence_preprocess import preprocess_sequence
 from errors.error_detection_dynamic import (
     DURATION_STD_MIN,
     FEATURE_COUNT,
+    FEATURE_COUNT_V2,
     MOVEMENT_GLOBAL_STD_MIN,
     SCHEMA_VERSION,
+    SCHEMA_VERSION_V2,
     STD_MIN,
+    STD_MIN_V2,
     _dtw_path,
+    _sequence_movement,
     _validate_template_arrays,
 )
 from errors.movement import N_MOVEMENT_FEATURES, get_movement_features
@@ -25,8 +29,10 @@ def _hand_presence(frames, start):
     return np.isfinite(frames[:, start : start + lm.N_HAND, :2]).any(axis=(1, 2))
 
 
-def _wrist_travel(frames, start):
+def _wrist_travel(frames, start, x_scale=1.0):
     wrist = frames[:, start + lm.HAND_WRIST, :2]
+    wrist = wrist.copy()
+    wrist[:, 0] *= x_scale
     valid = np.isfinite(wrist).all(axis=1)
     adjacent = valid[1:] & valid[:-1]
     if not adjacent.any():
@@ -35,25 +41,49 @@ def _wrist_travel(frames, start):
     return float(np.linalg.norm(delta, axis=1).sum())
 
 
-def _select_signing_hand(frames):
+def _select_signing_hand(frames, image_width=1.0, image_height=1.0):
     starts = (lm.LEFT_HAND_START, lm.RIGHT_HAND_START)
     presence = [_hand_presence(frames, start) for start in starts]
     counts = [int(mask.sum()) for mask in presence]
     if counts[0] != counts[1]:
         selected = int(counts[1] > counts[0])
     else:
-        travel = [_wrist_travel(frames, start) for start in starts]
+        x_scale = image_width / image_height
+        travel = [_wrist_travel(frames, start, x_scale) for start in starts]
         selected = int(travel[1] > travel[0])
     return starts[selected]
 
 
-def extract_dynamic_features(hand_data, pose):
+def extract_dynamic_features(hand_data, pose, *, image_width, image_height):
     """Return per-frame [T, FEATURE_COUNT] handshape/orientation/location/movement."""
-    features = fe.extract_hand_features(hand_data, pose)
+    features = fe.extract_hand_features(
+        hand_data,
+        pose,
+        image_width=image_width,
+        image_height=image_height,
+    )
     if features.ndim != 2 or features.shape[1] != FEATURE_COUNT:
         raise ValueError(
             f"feature_extraction returned unexpected shape {features.shape}; "
             f"expected [T, {FEATURE_COUNT}]"
+        )
+    return features
+
+
+def extract_dynamic_features_v2(
+    frames, *, image_width, image_height, duration_seconds
+):
+    """Return v2 per-frame features for a full [T, 543, 3] landmark sequence."""
+    features = fe.extract_hand_features_v2(
+        frames,
+        image_width=image_width,
+        image_height=image_height,
+        duration_seconds=duration_seconds,
+    )
+    if features.ndim != 2 or features.shape[1] != FEATURE_COUNT_V2:
+        raise ValueError(
+            f"feature_extraction returned unexpected shape {features.shape}; "
+            f"expected [T, {FEATURE_COUNT_V2}]"
         )
     return features
 
@@ -65,23 +95,57 @@ def make_feature_sample(
     signer_id=None,
     target_frames=32,
     preprocess_options=None,
+    *,
+    image_width,
+    image_height,
+    schema_version=SCHEMA_VERSION,
 ):
-    """Prepare one raw [T, 543, 3] recording as a template-training sample."""
+    """Prepare one raw recording as a v1 or v2 template-training sample.
+
+    Schema v1 keeps the original single-hand 61D vector. Schema v2 uses the
+    bilateral 552D feature representation and requires retrained templates.
+    """
     if not isinstance(label, str) or not label.strip():
         raise ValueError("label phải là chuỗi không rỗng")
     options = dict(preprocess_options or {})
     options["target_frames"] = target_frames
+    options["image_width"] = image_width
+    options["image_height"] = image_height
     prepared = preprocess_sequence(frames, fps, **options)
     if prepared.status != "ok":
         raise ValueError("Không phát hiện đủ dữ liệu bàn tay để tạo sample")
 
-    hand_start = _select_signing_hand(prepared.frames)
-    hand_data = prepared.frames[:, hand_start : hand_start + lm.N_HAND, :]
-    pose = prepared.frames[:, lm.POSE_START : lm.POSE_START + lm.N_POSE, :]
-    per_frame = extract_dynamic_features(hand_data, pose)
+    if schema_version == SCHEMA_VERSION:
+        hand_start = _select_signing_hand(prepared.frames, image_width, image_height)
+        hand_data = prepared.frames[:, hand_start : hand_start + lm.N_HAND, :]
+        pose = prepared.frames[:, lm.POSE_START : lm.POSE_START + lm.N_POSE, :]
+        per_frame = extract_dynamic_features(
+            hand_data,
+            pose,
+            image_width=image_width,
+            image_height=image_height,
+        )
+        movement = get_movement_features(
+            hand_data,
+            pose,
+            image_width=image_width,
+            image_height=image_height,
+        )
+    elif schema_version == SCHEMA_VERSION_V2:
+        per_frame = extract_dynamic_features_v2(
+            prepared.frames,
+            image_width=image_width,
+            image_height=image_height,
+            duration_seconds=prepared.duration_seconds,
+        )
+        movement = _sequence_movement(
+            per_frame, SCHEMA_VERSION_V2, prepared.duration_seconds
+        )
+    else:
+        raise ValueError(f"Unsupported feature schema version: {schema_version}")
+
     if not np.isfinite(per_frame).all():
         raise ValueError("Sample chứa feature NaN hoặc infinity sau tiền xử lý")
-    movement = get_movement_features(hand_data, pose)
     if movement.shape != (N_MOVEMENT_FEATURES,) or not np.isfinite(movement).all():
         raise ValueError("Không tính được feature movement tổng thể cho sample")
 
@@ -91,6 +155,7 @@ def make_feature_sample(
         "features": per_frame,
         "duration_seconds": float(prepared.duration_seconds),
         "movement_features": movement,
+        "schema_version": schema_version,
     }
 
 
@@ -104,22 +169,13 @@ def _resample_features(features, target_frames):
     return interpolate(features.astype(np.float64), positions).astype(float)
 
 
-def _movement_from_sample(sample, features):
+def _movement_from_sample(sample, features, schema_version):
     values = sample.get("movement_features")
     if values is None:
-        transitions = features[1:, -3:] if len(features) > 1 else features[:, -3:]
-        valid = np.isfinite(transitions).all(axis=1)
-        if not valid.any():
-            return np.full(N_MOVEMENT_FEATURES, np.nan, dtype=float)
-        transitions = transitions[valid]
-        values = np.array(
-            [
-                transitions[:, 0].mean(),
-                transitions[:, 0].sum(),
-                transitions[:, 1].sum(),
-                transitions[:, 2].sum(),
-            ],
-            dtype=float,
+        values = _sequence_movement(
+            features,
+            schema_version,
+            sample.get("duration_seconds"),
         )
     values = np.asarray(values, dtype=float)
     if values.shape != (N_MOVEMENT_FEATURES,) or not np.isfinite(values).all():
@@ -129,11 +185,21 @@ def _movement_from_sample(sample, features):
     return values
 
 
-def _prepare_samples(samples, target_frames):
+def _prepare_samples(samples, target_frames, schema_version):
     grouped = defaultdict(list)
+    feature_count = {
+        SCHEMA_VERSION: FEATURE_COUNT,
+        SCHEMA_VERSION_V2: FEATURE_COUNT_V2,
+    }[schema_version]
     for sample_index, sample in enumerate(samples):
         if not isinstance(sample, dict):
             raise ValueError(f"sample {sample_index} phải là dictionary")
+        sample_schema = sample.get("schema_version", schema_version)
+        if sample_schema != schema_version:
+            raise ValueError(
+                f"sample {sample_index} có schema {sample_schema}, "
+                f"cần schema {schema_version}"
+            )
         label = sample.get("label")
         if not isinstance(label, str) or not label.strip():
             raise ValueError(f"sample {sample_index} thiếu label hợp lệ")
@@ -141,10 +207,10 @@ def _prepare_samples(samples, target_frames):
         if (
             features.ndim != 2
             or features.shape[0] == 0
-            or features.shape[1] != FEATURE_COUNT
+            or features.shape[1] != feature_count
         ):
             raise ValueError(
-                f"features của sample {sample_index} phải có dạng (T, {FEATURE_COUNT})"
+                f"features của sample {sample_index} phải có dạng (T, {feature_count})"
             )
         if not np.isfinite(features).all():
             raise ValueError(f"features của sample {sample_index} chứa NaN/infinity")
@@ -154,7 +220,7 @@ def _prepare_samples(samples, target_frames):
                 f"duration_seconds của sample {sample_index} phải hữu hạn và không âm"
             )
         resampled = _resample_features(features, target_frames)
-        movement = _movement_from_sample(sample, resampled)
+        movement = _movement_from_sample(sample, resampled, schema_version)
         grouped[label.strip()].append(
             {
                 "features": resampled,
@@ -168,9 +234,9 @@ def _prepare_samples(samples, target_frames):
     return grouped
 
 
-def _align_label_samples(samples):
+def _align_label_samples(samples, std_min):
     sequences = [sample["features"] for sample in samples]
-    scale = np.maximum(np.std(np.stack(sequences), axis=(0, 1)), STD_MIN)
+    scale = np.maximum(np.std(np.stack(sequences), axis=(0, 1)), std_min)
     total_distances = np.zeros(len(sequences), dtype=float)
     for i, sequence in enumerate(sequences):
         for j in range(i):
@@ -193,17 +259,30 @@ def _align_label_samples(samples):
     return np.stack(aligned), reference_index
 
 
-def build_dynamic_templates(samples, target_frames=32):
-    """Build per-label mean/std arrays shaped [labels, T, FEATURE_COUNT].
+def build_dynamic_templates(
+    samples, target_frames=32, *, schema_version=SCHEMA_VERSION
+):
+    """Build templates for the requested feature schema.
 
     Each sample mapping contains ``label``, per-frame ``features``,
     ``duration_seconds``, optional ``movement_features``, and optional
-    ``signer_id``. Samples are resampled to ``target_frames`` and DTW-aligned
-    within each label before temporal statistics are computed.
+    ``signer_id``. Samples must all use ``schema_version``. They are resampled
+    to ``target_frames`` and DTW-aligned within each label before statistics
+    are computed.
     """
     if not isinstance(target_frames, int) or target_frames < 1:
         raise ValueError("target_frames must be a positive integer")
-    grouped = _prepare_samples(samples, target_frames)
+    if schema_version not in (SCHEMA_VERSION, SCHEMA_VERSION_V2):
+        raise ValueError(f"Unsupported feature schema version: {schema_version}")
+    feature_count = {
+        SCHEMA_VERSION: FEATURE_COUNT,
+        SCHEMA_VERSION_V2: FEATURE_COUNT_V2,
+    }[schema_version]
+    std_min = {
+        SCHEMA_VERSION: STD_MIN,
+        SCHEMA_VERSION_V2: STD_MIN_V2,
+    }[schema_version]
+    grouped = _prepare_samples(samples, target_frames, schema_version)
     labels = sorted(grouped)
     means = []
     stds = []
@@ -216,9 +295,9 @@ def build_dynamic_templates(samples, target_frames=32):
 
     for label in labels:
         label_samples = grouped[label]
-        aligned, _ = _align_label_samples(label_samples)
+        aligned, _ = _align_label_samples(label_samples, std_min)
         means.append(aligned.mean(axis=0))
-        stds.append(np.maximum(aligned.std(axis=0), STD_MIN[None, :]))
+        stds.append(np.maximum(aligned.std(axis=0), std_min[None, :]))
 
         durations = np.asarray([sample["duration"] for sample in label_samples])
         duration_means.append(float(durations.mean()))
@@ -241,7 +320,11 @@ def build_dynamic_templates(samples, target_frames=32):
         np.asarray(duration_stds),
         np.stack(movement_means),
         np.stack(movement_stds),
+        feature_count=feature_count,
+        std_min=std_min,
     )
+    templates["schema_version"] = np.asarray(schema_version, dtype=np.int64)
+    templates["feature_count"] = feature_count
     templates["target_frames"] = np.asarray(target_frames, dtype=np.int64)
     templates["signer_counts"] = np.asarray(signer_counts, dtype=np.int64)
     templates["sample_counts"] = np.asarray(sample_counts, dtype=np.int64)
@@ -266,7 +349,9 @@ def save_templates(path, templates):
     with path.open("wb") as file:
         np.savez_compressed(
             file,
-            schema_version=np.asarray(SCHEMA_VERSION, dtype=np.int64),
+            schema_version=np.asarray(
+                templates.get("schema_version", SCHEMA_VERSION), dtype=np.int64
+            ),
             labels=templates["labels"],
             means=templates["means"],
             stds=templates["stds"],

@@ -45,8 +45,15 @@ POSE_UPPER: Final = (0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16)
 # Đảo vị trí trái/phải khi hiển thị ảnh đối xứngPOSE_UPPER_MIRROR: Final = (0, 5, 2, 8, 7, 12, 11, 14, 13, 16, 15)
 POSE_LEFT_SHOULDER: Final = 11
 POSE_RIGHT_SHOULDER: Final = 12
+POSE_LEFT_EYE: Final = 2
+POSE_RIGHT_EYE: Final = 5
+POSE_LEFT_MOUTH: Final = 9
+POSE_RIGHT_MOUTH: Final = 10
 POSE_LEFT_WRIST: Final = 15
 POSE_RIGHT_WRIST: Final = 16
+FACE_NOSE_TIP: Final = 1
+FACE_FOREHEAD: Final = 10
+FACE_CHIN: Final = 152
 
 # 40 face-mesh lip points as four runs, each listed from one mouth corner to the
 # other, so reversing a run gives the mirror image of that run.

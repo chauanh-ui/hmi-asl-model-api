@@ -17,8 +17,15 @@ from fastapi.exceptions import RequestValidationError
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
+from ai.gesturesign_features import landmarks as lm
 from ai.gesturesign import GestureSign, label_key
 from ai.onnx_alphabet import OnnxAlphabetClassifier
+from errors.error_detection_dynamic import (
+    SCHEMA_VERSION_V2,
+    detect_errors,
+    load_templates,
+)
+from errors.feature_sample import make_feature_sample
 
 # có chỉnh sửa
 
@@ -266,24 +273,6 @@ class Engine:
         )
 
 
-class Features:
-    def feature_extract(payload: LandmarkRequest):
-        if payload.landmarks is None:
-            return np.full(FEATURE_COUNT, np.nan, dtype=float)
-        try:
-            normalized_landmarks = fe.preprocess_hand(
-                payload.landmarks,
-                payload.image_width,
-                payload.image_height,
-            )
-            return fe.extract_static_phonological_features(normalized_landmarks)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=422,
-                detail={"code": "invalid_landmarks", "message": str(exc)},
-            ) from exc
-
-
 class Error:
     @staticmethod
     @lru_cache(maxsize=4)
@@ -291,16 +280,66 @@ class Error:
         return load_templates(path)
 
     @staticmethod
-    def error_detection(features, target):
-        if not np.isfinite(features).all():
+    def error_detection(
+        frames,
+        target,
+        *,
+        fps,
+        image_width,
+        image_height,
+    ):
+        target = target.strip().upper()
+        try:
+            frames = np.asarray(frames, dtype=float)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_landmarks", "message": str(exc)},
+            ) from exc
+        if (
+            frames.ndim != 3
+            or frames.shape[1] < lm.N_POINTS
+            or frames.shape[2] < 2
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "invalid_landmarks",
+                    "message": "frames must have shape [T, at least 543, at least 2]",
+                },
+            )
+        has_hand = any(
+            np.isfinite(
+                frames[:, start : start + lm.N_HAND, :2]
+            ).any()
+            for start in (lm.LEFT_HAND_START, lm.RIGHT_HAND_START)
+        )
+        if not has_hand:
+            groups = ("handshape", "orientation", "location", "movement", "duration")
             return {
                 "score": None,
                 "components": {
-                    group: {"score": None, "deviations": []}
-                    for group in ("handshape", "orientation", "location")
+                    group: {"score": None, "deviations": []} for group in groups
                 },
                 "errors": ["no_hand"],
             }
+
+        try:
+            # V2 computes one sequence anchor and hand-local features internally.
+            # Keep raw landmarks here to avoid applying the anchor twice.
+            sample = make_feature_sample(
+                frames,
+                fps=fps,
+                label=target,
+                image_width=image_width,
+                image_height=image_height,
+                schema_version=SCHEMA_VERSION_V2,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_landmarks", "message": str(exc)},
+            ) from exc
 
         template_path = os.environ.get("AI_ERROR_TEMPLATE_DATA")
         if not template_path:
@@ -332,8 +371,17 @@ class Error:
                 detail={"code": "invalid_template_data", "message": str(exc)},
             ) from exc
 
+        if int(templates.get("schema_version", 1)) != SCHEMA_VERSION_V2:
+            raise HTTPException(
+                status_code=500,
+                detail={
+                    "code": "invalid_template_data",
+                    "message": "Dynamic landmark error detection requires schema v2 templates.",
+                },
+            )
+
         try:
-            return detect_feature_errors(features, target, templates)
+            return detect_errors(sample, target, templates)
         except KeyError as exc:
             raise HTTPException(
                 status_code=422,

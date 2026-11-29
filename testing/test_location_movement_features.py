@@ -63,6 +63,22 @@ class LocationMovementFeatureTests(unittest.TestCase):
         self.assertEqual(MOVEMENT_FEATURES[0]["feature"], "mean_wrist_speed")
         self.assertEqual(MOVEMENT_FEATURES[3]["feature"], "wrist_displacement_y")
 
+    def test_movement_summary_corrects_image_aspect_ratio(self):
+        hand, pose = _hand_and_pose()
+        image_size = np.array([640.0, 360.0])
+        normalized_hand = hand / image_size
+        normalized_pose = pose / image_size
+
+        expected = get_movement_features(hand, pose)
+        actual = get_movement_features(
+            normalized_hand,
+            normalized_pose,
+            image_width=640,
+            image_height=360,
+        )
+
+        np.testing.assert_allclose(actual, expected)
+
     def test_empty_sequences_return_nan_clip_summaries(self):
         hand = np.empty((0, 21, 2), dtype=float)
         pose = np.empty((0, 33, 2), dtype=float)

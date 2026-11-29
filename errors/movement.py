@@ -2,7 +2,11 @@
 
 import numpy as np
 
-from features.feature_extraction import calc_location_feats, calc_wrist_movement_feats
+from features.feature_extraction import (
+    _scale_landmarks_to_pixels,
+    calc_location_feats,
+    calc_wrist_movement_feats,
+)
 
 MOVEMENT_FEATURES = {
     0: {
@@ -25,8 +29,16 @@ MOVEMENT_FEATURES = {
 N_MOVEMENT_FEATURES = len(MOVEMENT_FEATURES)
 
 
-def movement_features_per_frame(hand_data, pose):
+def movement_features_per_frame(
+    hand_data, pose, *, image_width=None, image_height=None
+):
     """Return [T, 3]: wrist speed, x delta, and y delta per frame."""
+    if (image_width is None) != (image_height is None):
+        raise ValueError("image_width and image_height must be provided together")
+    if image_width is not None:
+        hand_data, pose = _scale_landmarks_to_pixels(
+            hand_data, pose, image_width, image_height
+        )
     location = calc_location_feats(hand_data, pose)
     location = location.reshape(location.shape[0], 6, 2)
     wrist = location[:, 0, :]
@@ -36,8 +48,16 @@ def movement_features_per_frame(hand_data, pose):
     return movement
 
 
-def get_movement_features(hand_data, pose):
+def get_movement_features(
+    hand_data, pose, *, image_width=None, image_height=None
+):
     """Return [4] mean speed, path length, and net x/y displacement per clip."""
+    if (image_width is None) != (image_height is None):
+        raise ValueError("image_width and image_height must be provided together")
+    if image_width is not None:
+        hand_data, pose = _scale_landmarks_to_pixels(
+            hand_data, pose, image_width, image_height
+        )
     movement = movement_features_per_frame(hand_data, pose)
     if movement.shape[0] == 0:
         return np.full(N_MOVEMENT_FEATURES, np.nan, dtype=float)

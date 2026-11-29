@@ -5,7 +5,23 @@ from scipy.spatial.distance import cdist
 
 mp_hands = mp.solutions.hands
 
+from ai.gesturesign_features.features import (
+    feature_layout as gesture_feature_layout,
+    left_is_dominant,
+    mirror_landmarks,
+    sequence_features as gesture_sequence_features,
+)
 from ai.gesturesign_features import landmarks
+
+_V2_BASE_LAYOUT = gesture_feature_layout("hands_pose_lips")
+FEATURE_SCHEMA_VERSION_V2 = 2
+V2_ARM_START = _V2_BASE_LAYOUT.sequence_dim
+V2_HANDSHAPE_START = V2_ARM_START + 6
+V2_LOCAL_TIPS_START = V2_HANDSHAPE_START + 16
+V2_BILATERAL_START = V2_LOCAL_TIPS_START + 20
+V2_FACE_START = V2_BILATERAL_START + 4
+V2_MASK_START = V2_FACE_START + 40
+FEATURE_COUNT_V2 = V2_MASK_START + 6
 
 # biến tọa độ bàn tay thành đặc trưng số -> mô hình nhận dạng
 # đặc trưng gồm: hình dạng bàn tay, góc giữa các ngón tay, vị trí của cổ tay và ngón tay, vận tốc của cổ tay
@@ -17,6 +33,24 @@ from ai.gesturesign_features import landmarks
 
 def get_distance(x1, y1, x2, y2):
     return math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2)
+
+
+def _scale_landmarks_to_pixels(hand_data, pose, image_width, image_height):
+    if not np.isfinite(image_width) or image_width <= 0:
+        raise ValueError("image_width must be a positive finite number")
+    if not np.isfinite(image_height) or image_height <= 0:
+        raise ValueError("image_height must be a positive finite number")
+
+    scale = np.array([image_width, image_height], dtype=float)
+    hand_data = np.asarray(hand_data, dtype=float).copy()
+    pose = np.asarray(pose, dtype=float).copy()
+    if hand_data.ndim != 3 or hand_data.shape[2] < 2:
+        raise ValueError("hand_data must have shape [T, landmarks, at least 2]")
+    if pose.ndim != 3 or pose.shape[2] < 2:
+        raise ValueError("pose must have shape [T, landmarks, at least 2]")
+    hand_data[:, :, :2] *= scale
+    pose[:, :, :2] *= scale
+    return hand_data, pose
 
 
 # https://github.com/nicknochnack/MediaPipePoseEstimation/blob/main/Media%20Pipe%20Pose%20Tutorial.ipynb
@@ -36,13 +70,23 @@ def angle_between(start, mid, end):
 # https://stackoverflow.com/questions/8905501/extract-upper-or-lower-triangular-part-of-a-numpy-matrix
 # https://stackoverflow.com/questions/47877530/calculate-distance-of-2-list-of-points-in-numpy
 def calc_hand_distance(hand_data, selection=True):
-    # khoang cách giữa các điểm trên bàn tay, biến đổi vị trí thành đặc trưng số
-    # Getting the wrist, palm indices from the mediapipe pose model
+    hand_data = np.asarray(hand_data, dtype=float)
+    if hand_data.ndim != 2 or hand_data.shape[0] < 21 or hand_data.shape[1] < 2:
+        raise ValueError("hand_data must have shape [at least 21, at least 2]")
+
+    # Average several wrist-to-palm distances to avoid a single foreshortened axis.
     wrist_ind = mp_hands.HandLandmark.WRIST.value
-    palm_ind = mp_hands.HandLandmark.MIDDLE_FINGER_MCP.value
-    x1, y1 = hand_data[wrist_ind]
-    x2, y2 = hand_data[palm_ind]
-    palm_size = get_distance(x1, y1, x2, y2)
+    palm_indices = [5, 9, 13, 17]
+    palm_lengths = np.linalg.norm(
+        hand_data[palm_indices, :2] - hand_data[wrist_ind, :2], axis=1
+    )
+    valid_lengths = palm_lengths[np.isfinite(palm_lengths) & (palm_lengths > 1e-8)]
+    if valid_lengths.size == 0:
+        point_count = 6 if selection else len(hand_data)
+        pair_count = point_count * (point_count - 1) // 2
+        return np.full(pair_count, np.nan, dtype=float)
+    palm_size = float(np.mean(valid_lengths))
+    hand_data = hand_data[:, :2]
 
     # Then, we select only the hand landmarks we actually want to calculate the distances between
     # These are the landmarks of the handpalm, wrist, and fingertips
@@ -56,39 +100,6 @@ def calc_hand_distance(hand_data, selection=True):
     dist_matrix = cdist(hand_data, hand_data) / palm_size
     N = dist_matrix.shape[0]
     return dist_matrix[np.triu_indices(N, k=1)]
-
-
-# orientation
-def slope(x1, y1, x2, y2):  # Line slope given two points:
-    # To avoid division by 0, add a small constant
-    return (y2 - y1) / (x2 - x1 + 0.000001)
-
-
-# Given two list of slopes (for each frame)
-def angle_lists(slopes1, slopes2):
-    ang = abs(np.degrees(np.arctan((slopes2 - slopes1) / (1 + (slopes2 * slopes1)))))
-    # Angles bigger than 180 are fixed
-    too_large = np.where(ang > 180)
-    ang[too_large] = 360 - ang[too_large]
-    return ang / 180
-
-
-def get_slope(arr):
-    return slope(*arr.flatten())
-
-
-def slope(x1, y1, x2, y2):  # Line slope given two points:
-    # To avoid division by 0, add a small constant
-    return (y2 - y1) / (x2 - x1 + 0.000001)
-
-
-# Given two list of slopes (for each frame)
-def angle_lists(slopes1, slopes2):
-    ang = abs(np.degrees(np.arctan((slopes2 - slopes1) / (1 + (slopes2 * slopes1)))))
-    # Angles bigger than 180 are fixed
-    too_large = np.where(ang > 180)
-    ang[too_large] = 360 - ang[too_large]
-    return ang / 180
 
 
 def signed_angle_feats(v1, v2, eps=1e-8):
@@ -120,7 +131,7 @@ def _hand_orientation_vectors(hand_data):
 
 
 def calc_shoulder_hand_orientation_feats(hand_data, pose, eps=1e-8):
-    """Return [T, 4] orientations from normalized hand and pose coordinates.
+    """Return [T, 4] orientations from hand and pose in a shared image space.
 
     Inputs must share a coordinate system. Columns are finger (cos, sin), then
     across (cos, sin). This standalone helper leaves the model feature vector
@@ -240,13 +251,19 @@ def calc_location_feats(hand_data, pose, eps=1e-8):
 # góc giữa các ngón tay và cổ tay/ tạm thời k dùng đến
 # nhược điểm:mất chiều lên/xuống, mất dấu do abs, chia cho 0, không xử lý mirror
 def calc_hand_angle_midpoint(hand_data, pose=None):
+    """Compute intra-hand angles; ``pose`` remains for existing callers."""
+    if pose is not None:
+        pose = np.asarray(pose)
+        if pose.ndim != 3 or pose.shape[0] != hand_data.shape[0]:
+            raise ValueError("pose must have the same number of frames as hand_data")
+
     # Compute angles within the finger
     # Taking base of finger as start, fingertip as end and a point in-between as the middle
     selection = [[1, 2, 4], [5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]]
     angles = []
     for s_1 in selection:
         # Get the beginning, middle and end point
-        begin, mid, end = s_1
+        begin, _, end = s_1
         # With the handpalm, we use the fingertip, finger base and wrist
         s_2 = [0, begin, end]
         # Flipping the hand data so we have it in the form
@@ -279,41 +296,6 @@ def calc_hand_angle_midpoint(hand_data, pose=None):
         angle = angle_between(*hand_data[:, s].transpose(1, 0, 2))
         angles.append(angle)
 
-    # Compute middle of shoulders and hips for each frame
-    shoulders = np.append(pose[:, 11], pose[:, 12], axis=1)
-    shoulder_mids = (pose[:, 11] + pose[:, 12]) / 2
-    hip_mids = (pose[:, 23] + pose[:, 24]) / 2
-
-    # We make a list of the (hip_middle, shoulder_middle) landmarks for each frame
-    mids = np.append(hip_mids, shoulder_mids, axis=1)
-
-    # Get the vertical and horizontal axes within the hand for each frame
-    # Vertical = from wrist to hand palm, horizontal = from left- to rightmost hand palm landmark
-    hand_verticals = hand_data[:, [0, 9]]
-    hand_horizontals = hand_data[:, [5, 17]]
-
-    # Get the slopes of the hand vertical & horizontal line, same for the torso
-    slopes_verts = np.apply_along_axis(get_slope, 1, hand_verticals.reshape(-1, 4))
-    slopes_hors = np.apply_along_axis(get_slope, 1, hand_horizontals.reshape(-1, 4))
-    slopes_mids = np.apply_along_axis(get_slope, 1, mids.reshape(-1, 4))
-    slopes_shoulders = np.apply_along_axis(get_slope, 1, shoulders.reshape(-1, 4))
-
-    # If we have the line in the middle of the torso, compute how the hand is angled
-    # W.r.t. the torso, from the wrist-handpalm line and the horizontal handpalm line
-    hoz_angles = angle_lists(slopes_hors, slopes_mids)
-    vert_angles = angle_lists(slopes_verts, slopes_mids)
-
-    # Append these angles as rows to the angles list, too
-    angles.append(hoz_angles)
-    angles.append(vert_angles)
-
-    # Do the same for the line between the shoulders
-    hoz_angles = angle_lists(slopes_hors, slopes_shoulders)
-    vert_angles = angle_lists(slopes_verts, slopes_shoulders)
-    angles.append(hoz_angles)
-    angles.append(vert_angles)
-
-    # Angles are currently appended as rows, but we want them as columns so we transpose
     return np.array(angles).T
 
 
@@ -375,34 +357,26 @@ def compute_wrist_velocities_from_pose(pose, t1=None, t2=None):
 def compute_wrist_velocity(
     wrist, t1=None, t2=None, remove_nan=False, pad=False, fused_only=True
 ):
-    if t1 and t2:  # Crop to specific timestamp if specified
+    wrist = np.asarray(wrist, dtype=float)
+    if wrist.ndim != 2:
+        raise ValueError("wrist must have shape [T, coordinates]")
+    if t1 is not None and t2 is not None:
         wrist = wrist[t1:t2, :]
-    # If remove_nan = True, find where the wrist is detected (not NaN) and use only those frames
     if remove_nan:
-        frames_present = np.unique(np.where(~np.isnan(wrist))[0])
+        frames_present = np.flatnonzero(np.isfinite(wrist).all(axis=1))
         wrist = wrist[frames_present, :]
-        if (
-            frames_present.shape[0] <= 1
-        ):  # No frames or max. 1 frame detected -> 0 velocity
-            return 0
 
     wrist_velocity = np.diff(wrist, axis=0)
-    # For x frames, we will get x-1 velocities, we pad to x velocities
-    if pad:
-        wrist_velocity = np.insert(wrist_velocity, 0, [0, 0], axis=0)
+    if pad and len(wrist):
+        wrist_velocity = np.concatenate(
+            [np.zeros((1, wrist.shape[1]), dtype=float), wrist_velocity], axis=0
+        )
 
-    # We compute a fused velocity: sqrt((x1-x2)**2 + (y1-y2)**2)
     wrist_velocity_fused = np.sqrt(np.sum(wrist_velocity**2, axis=1))
 
-    # Either only return the velocity that's fused, or return fused and non-fused
     if fused_only:
         return wrist_velocity_fused
-    else:
-        wrist_velocity_fused = wrist_velocity_fused.reshape(-1, 1)
-        # print(wrist_velocity_fused.shape)
-        # print(wrist_velocity.shape)
-        wrist_velocities = np.append(wrist_velocity_fused, wrist_velocity, axis=1)
-        return wrist_velocities
+    return np.column_stack([wrist_velocity_fused, wrist_velocity])
 
 
 def calc_wrist_movement_feats(wrist_locations):
@@ -434,39 +408,31 @@ def compute_both_wrist_velocities(landmarks, t1=None, t2=None, remove_nan=False)
     return wrist_l_vel, wrist_r_vel, wrist_l_vel <= wrist_r_vel
 
 
-# tính biến đổi vị trí cổ tay trong một cửa sổ không hình
-# Compute how the x, y coordinates change over the next few frames
-def calc_loc_change(hand_data, diff_length=5):
-    wrist_data = hand_data[:, 0, :]
-    wrist_data = np.nan_to_num(wrist_data)
-    wrist_x = wrist_data[:, 0]
-    wrist_y = wrist_data[:, 1]
-    # Find difference between all frames
-    diff_x = np.subtract.outer(wrist_x, wrist_x)  # normalizing by wrist size???
-    diff_y = np.subtract.outer(wrist_y, wrist_y)
-    # abs_diff_x = np.abs(diff_x)
-    # abs_diff_y = np.abs(diff_y)
-    sum_x, sum_y = [], []
-
-    for i in range(diff_x.shape[0]):
-        to_sum_x = diff_x[max(0, i - diff_length) : i + 1]
-        to_sum_y = diff_y[max(0, i - diff_length) : i + 1]
-        sum_x.append(np.sum(to_sum_x))
-        sum_y.append(np.sum(to_sum_y))
-
-    return np.array([sum_x, sum_y]).T
-
-
-def extract_hand_features(hand_data, pose, eps=1e-8):
+def extract_hand_features(hand_data, pose, *, image_width, image_height, eps=1e-8):
     """Combine handshape, orientation, shoulder-relative location, and movement.
 
     Returns [T, 61] in this order: 25 handshape angles, 15 handshape distances,
     6 orientation features, 12 shoulder-relative wrist/tip coordinates, and 3
-    wrist movement features. Inputs must use the same normalized coordinate
-    system; this helper does not change the existing model feature vector.
+    wrist movement features. Inputs are MediaPipe image-normalized landmarks;
+    their x/y values are converted to pixels so image aspect ratio is respected.
     """
     hand_data = np.asarray(hand_data, dtype=float)
     pose = np.asarray(pose, dtype=float)
+    if (
+        hand_data.ndim != 3
+        or hand_data.shape[1] < 21
+        or hand_data.shape[2] < 2
+    ):
+        raise ValueError("hand_data must have shape [T, at least 21, at least 2]")
+    if pose.ndim != 3 or pose.shape[1] < 25 or pose.shape[2] < 2:
+        raise ValueError("pose must have shape [T, at least 25, at least 2]")
+    if hand_data.shape[0] != pose.shape[0]:
+        raise ValueError("hand_data and pose must contain the same number of frames")
+
+    hand_data, pose = _scale_landmarks_to_pixels(
+        hand_data, pose, image_width, image_height
+    )
+
     handshape = calc_handshape_feats(hand_data, pose)
     orientation = calc_orientation_feats(hand_data, pose, eps)
     location = calc_location_feats(hand_data, pose, eps)
@@ -475,31 +441,307 @@ def extract_hand_features(hand_data, pose, eps=1e-8):
     return np.concatenate([handshape, orientation, location, movement], axis=1)
 
 
+def extract_hand_features_v2(
+    frames,
+    *,
+    image_width,
+    image_height,
+    duration_seconds,
+    eps=1e-8,
+):
+    """Extract v2 bilateral, face-relative, arm, and local-hand features.
+
+    ``frames`` is a MediaPipe Holistic [T, 543, >=2] sequence in image-normalized
+    coordinates. The result is [T, FEATURE_COUNT_V2], with missing feature
+    blocks zero-filled and explicit block-presence flags appended. It contains
+    the shared bilateral hand/pose/lip representation, time-based position
+    velocity, arm geometry, finger curvature, hand-local fingertips,
+    inter-hand distances, and hand-to-face-anchor positions.
+    """
+    frames = np.asarray(frames, dtype=float)
+    if frames.ndim != 3 or frames.shape[1] < landmarks.N_POINTS or frames.shape[2] < 2:
+        raise ValueError("frames must have shape [T, at least 543, at least 2]")
+    if not np.isfinite(image_width) or image_width <= 0:
+        raise ValueError("image_width must be a positive finite number")
+    if not np.isfinite(image_height) or image_height <= 0:
+        raise ValueError("image_height must be a positive finite number")
+    if not np.isfinite(duration_seconds) or duration_seconds < 0:
+        raise ValueError("duration_seconds must be finite and non-negative")
+    if not np.isfinite(eps) or eps <= 0:
+        raise ValueError("eps must be a positive finite number")
+    if len(frames) > 1 and duration_seconds == 0 and not np.allclose(
+        frames[:, :, :2], frames[:1, :, :2], rtol=0.0, atol=eps, equal_nan=True
+    ):
+        raise ValueError("moving frames require a positive duration_seconds")
+    if len(frames) == 0:
+        return np.empty((0, FEATURE_COUNT_V2), dtype=float)
+
+    canonical = mirror_landmarks(frames) if left_is_dominant(frames) else frames.copy()
+    base = gesture_sequence_features(canonical.astype(np.float32), "hands_pose_lips").astype(
+        float
+    )
+    frame_interval = (
+        duration_seconds / (len(frames) - 1)
+        if len(frames) > 1 and duration_seconds > 0
+        else 1.0
+    )
+    base[:, _V2_BASE_LAYOUT.velocity] /= frame_interval
+
+    pixels = canonical.copy()
+    pixels[:, :, :2] *= np.array([image_width, image_height], dtype=float)
+    pose = pixels[:, landmarks.POSE_START : landmarks.POSE_START + landmarks.N_POSE, :2]
+    left_hand = pixels[
+        :, landmarks.LEFT_HAND_START : landmarks.LEFT_HAND_START + landmarks.N_HAND, :2
+    ]
+    right_hand = pixels[
+        :, landmarks.RIGHT_HAND_START : landmarks.RIGHT_HAND_START + landmarks.N_HAND, :2
+    ]
+
+    left_shoulder = pose[:, landmarks.POSE_LEFT_SHOULDER]
+    right_shoulder = pose[:, landmarks.POSE_RIGHT_SHOULDER]
+    shoulder = right_shoulder - left_shoulder
+    shoulder_width = np.hypot(shoulder[:, 0], shoulder[:, 1])
+    shoulder_valid = (
+        np.isfinite(left_shoulder).all(axis=1)
+        & np.isfinite(right_shoulder).all(axis=1)
+        & (shoulder_width > eps)
+    )
+    x_axis = np.divide(
+        shoulder,
+        shoulder_width[:, None],
+        out=np.zeros_like(shoulder),
+        where=shoulder_valid[:, None],
+    )
+    y_axis = np.stack([-x_axis[:, 1], x_axis[:, 0]], axis=1)
+    arm_features = np.zeros((len(frames), 6), dtype=float)
+    arm_masks = np.zeros((len(frames), 2), dtype=float)
+    for arm_index, (shoulder_index, elbow_index, wrist_index) in enumerate(
+        (
+            (
+                landmarks.POSE_RIGHT_SHOULDER,
+                14,
+                landmarks.POSE_RIGHT_WRIST,
+            ),
+            (
+                landmarks.POSE_LEFT_SHOULDER,
+                13,
+                landmarks.POSE_LEFT_WRIST,
+            ),
+        )
+    ):
+        shoulder_point = pose[:, shoulder_index]
+        elbow = pose[:, elbow_index]
+        wrist = pose[:, wrist_index]
+        upper = shoulder_point - elbow
+        forearm = wrist - elbow
+        upper_length = np.hypot(upper[:, 0], upper[:, 1])
+        forearm_length = np.hypot(forearm[:, 0], forearm[:, 1])
+        valid = (
+            shoulder_valid
+            & np.isfinite(shoulder_point).all(axis=1)
+            & np.isfinite(elbow).all(axis=1)
+            & np.isfinite(wrist).all(axis=1)
+            & (upper_length > eps)
+            & (forearm_length > eps)
+        )
+        cosine = np.divide(
+            np.sum(upper * forearm, axis=1),
+            upper_length * forearm_length,
+            out=np.zeros(len(frames), dtype=float),
+            where=valid,
+        )
+        elbow_angle = np.arccos(np.clip(cosine, -1.0, 1.0)) / np.pi
+        forearm_unit = np.divide(
+            forearm,
+            forearm_length[:, None],
+            out=np.zeros_like(forearm),
+            where=valid[:, None],
+        )
+        arm_features[:, arm_index * 3] = np.where(valid, elbow_angle, 0.0)
+        arm_features[:, arm_index * 3 + 1] = np.sum(forearm_unit * x_axis, axis=1)
+        arm_features[:, arm_index * 3 + 2] = np.sum(forearm_unit * y_axis, axis=1)
+        arm_masks[:, arm_index] = valid
+
+    hand_shape = np.zeros((len(frames), 16), dtype=float)
+    local_tips = np.zeros((len(frames), 20), dtype=float)
+    hand_masks = np.zeros((len(frames), 2), dtype=float)
+    hand_presence = np.zeros((len(frames), 2), dtype=bool)
+    hand_points = (right_hand, left_hand)
+    finger_chains = (
+        (1, 2, 3, 4),
+        (5, 6, 7, 8),
+        (9, 10, 11, 12),
+        (13, 14, 15, 16),
+        (17, 18, 19, 20),
+    )
+    for hand_index, hand in enumerate(hand_points):
+        wrist = hand[:, 0]
+        mcp_indices = np.array([5, 9, 13, 17])
+        palm_lengths = np.hypot(
+            hand[:, mcp_indices, 0] - wrist[:, None, 0],
+            hand[:, mcp_indices, 1] - wrist[:, None, 1],
+        )
+        palm_size = np.mean(palm_lengths, axis=1)
+        x_hand = hand[:, 5] - hand[:, 17]
+        x_length = np.hypot(x_hand[:, 0], x_hand[:, 1])
+        x_hand = np.divide(
+            x_hand,
+            x_length[:, None],
+            out=np.zeros_like(x_hand),
+            where=(x_length > eps)[:, None],
+        )
+        y_hand = hand[:, 9] - wrist
+        y_hand -= np.sum(y_hand * x_hand, axis=1)[:, None] * x_hand
+        y_length = np.hypot(y_hand[:, 0], y_hand[:, 1])
+        y_hand = np.divide(
+            y_hand,
+            y_length[:, None],
+            out=np.zeros_like(y_hand),
+            where=(y_length > eps)[:, None],
+        )
+        hand_valid = (
+            np.isfinite(hand).all(axis=(1, 2))
+            & np.isfinite(palm_size)
+            & (palm_size > eps)
+        )
+        local_valid = hand_valid & (x_length > eps) & (y_length > eps)
+        for finger_index, chain in enumerate(finger_chains):
+            points = hand[:, chain]
+            path = np.linalg.norm(np.diff(points, axis=1), axis=2).sum(axis=1)
+            direct = np.linalg.norm(points[:, -1] - points[:, 0], axis=1)
+            ratio = np.divide(
+                path,
+                direct,
+                out=np.zeros(len(frames), dtype=float),
+                where=direct > eps,
+            )
+            hand_shape[:, hand_index * 8 + finger_index] = np.where(
+                hand_valid & (direct > eps), ratio, 0.0
+            )
+
+        for distance_index, mcp_index in enumerate((5, 9, 17), start=5):
+            distance = np.linalg.norm(hand[:, 4] - hand[:, mcp_index], axis=1)
+            normalized = np.divide(
+                distance,
+                palm_size,
+                out=np.zeros(len(frames), dtype=float),
+                where=palm_size > eps,
+            )
+            hand_shape[:, hand_index * 8 + distance_index] = np.where(
+                hand_valid, normalized, 0.0
+            )
+
+        tips = hand[:, [4, 8, 12, 16, 20]] - wrist[:, None, :]
+        tip_x = np.sum(tips * x_hand[:, None, :], axis=2)
+        tip_y = np.sum(tips * y_hand[:, None, :], axis=2)
+        local = np.stack([tip_x, tip_y], axis=2) / np.maximum(
+            palm_size[:, None, None], eps
+        )
+        local_tips[:, hand_index * 10 : (hand_index + 1) * 10] = np.where(
+            local_valid[:, None], local.reshape(len(frames), 10), 0.0
+        )
+        hand_masks[:, hand_index] = local_valid
+        hand_presence[:, hand_index] = hand_valid
+
+    bilateral = np.zeros((len(frames), 4), dtype=float)
+    both_hands_valid = hand_presence.all(axis=1) & shoulder_valid
+    wrist_delta = right_hand[:, 0] - left_hand[:, 0]
+    middle_delta = right_hand[:, 12] - left_hand[:, 12]
+    wrist_local = np.stack(
+        [
+            np.sum(wrist_delta * x_axis, axis=1),
+            np.sum(wrist_delta * y_axis, axis=1),
+        ],
+        axis=1,
+    ) / np.maximum(shoulder_width[:, None], eps)
+    bilateral[:, :2] = np.where(both_hands_valid[:, None], wrist_local, 0.0)
+    bilateral[:, 2] = np.where(
+        both_hands_valid,
+        np.linalg.norm(wrist_delta, axis=1) / np.maximum(shoulder_width, eps),
+        0.0,
+    )
+    bilateral[:, 3] = np.where(
+        both_hands_valid,
+        np.linalg.norm(middle_delta, axis=1) / np.maximum(shoulder_width, eps),
+        0.0,
+    )
+
+    eyes = (
+        pose[:, landmarks.POSE_LEFT_EYE] + pose[:, landmarks.POSE_RIGHT_EYE]
+    ) / 2
+    mouth = (
+        pose[:, landmarks.POSE_LEFT_MOUTH] + pose[:, landmarks.POSE_RIGHT_MOUTH]
+    ) / 2
+    face = pixels[:, : landmarks.N_FACE, :2]
+    face_anchors = np.stack(
+        [
+            face[:, landmarks.FACE_FOREHEAD],
+            face[:, landmarks.FACE_NOSE_TIP],
+            eyes,
+            mouth,
+            face[:, landmarks.FACE_CHIN],
+        ],
+        axis=1,
+    )
+    face_features = np.zeros((len(frames), 40), dtype=float)
+    anchors_valid = np.isfinite(face_anchors).all(axis=(1, 2)) & shoulder_valid
+    face_valid_by_hand = hand_presence & anchors_valid[:, None]
+    for hand_index, hand in enumerate(hand_points):
+        points = hand[:, [0, 12]]
+        relative = points[:, :, None, :] - face_anchors[:, None, :, :]
+        projected = np.stack(
+            [
+                np.sum(relative * x_axis[:, None, None, :], axis=3),
+                np.sum(relative * y_axis[:, None, None, :], axis=3),
+            ],
+            axis=3,
+        ) / np.maximum(shoulder_width[:, None, None, None], eps)
+        start = hand_index * 20
+        face_features[:, start : start + 20] = np.where(
+            face_valid_by_hand[:, hand_index, None],
+            projected.reshape(len(frames), 20),
+            0.0,
+        )
+    face_valid = face_valid_by_hand.any(axis=1)
+
+    extra_masks = np.column_stack(
+        [
+            hand_masks,
+            arm_masks,
+            both_hands_valid.astype(float),
+            face_valid.astype(float),
+        ]
+    )
+    features = np.concatenate(
+        [
+            base,
+            arm_features,
+            hand_shape,
+            local_tips,
+            bilateral,
+            face_features,
+            extra_masks,
+        ],
+        axis=1,
+    )
+    if features.shape[1] != FEATURE_COUNT_V2:
+        raise RuntimeError(
+            f"v2 feature layout mismatch: {features.shape[1]} != {FEATURE_COUNT_V2}"
+        )
+    return np.nan_to_num(features, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 # Feature extraction to represent phonetics as proposed by Stokoe
 # Gets distances, angles between the hand lmrks and location of wrist and fingertips
 # Together these represent handshape, orientation, location and movement of the sign
 
-# output array 2 chiều (số khung hình, 59) -> 59 = 29 góc, 15 khoảng cách, 2 vị trí cổ tay, 10 vị trí ngón tay, 3 vận tốc
+# Output: 55 features per frame (25 angles, 15 distances, 2 wrist coordinates,
+# 10 fingertip offsets, and 3 velocity values).
 
 
 # hàm xử lí chính - bao hàm cả location???
 def get_wrist_angle_distance(lmrks, key, pose=None):
     lmrk = lmrks[key]  # Get the specified hand
-    left = key == "l_hand"
-
-    # Replace the Hand model's fingertip coords if possible with the Pose model
-    # Because the Pose model of Mediapipe is more accurate
-    # The Pose model only keeps track of the wrist, thumb, index and pinky (not middle and ring finger)
-    # if pose is not None:
-    #     # From the Pose model, we either grab index 15 (left) or 16 (right hand)
-    #     lmrk[:,0,:] = pose[:, 15, :] if left else pose[:, 16, :]
-    #     # Grab the indices of the pinky, index finger and thumb (indices depend on which hand we are using)
-    #     fingertips = pose[:, [17,19,21], :] if left else pose[:, [18,20,22], :]
-    #     for f in range(fingertips.shape[1]):
-    #         finger = fingertips[:, f, :]
-    #         # Get the base index (pinky, index, or thumb) indices from the Hand model of Mediapipe
-    #         lmrk_equivalent = [17,5,1][f]
-    #         lmrk[:, lmrk_equivalent, :] = finger
 
     # Compute distances and angles between hand's landmarks
     angle = calc_angles_per_frame(lmrk, pose)
@@ -527,13 +769,6 @@ def get_wrist_angle_distance(lmrks, key, pose=None):
     # Getting the centroid of all the landmarks of the hand
     # centroid = np.mean(lmrk, axis = 1)
     # features = np.append(features, centroid, axis = 1)
-
-    # if pose is not None:
-    #     shoulder = pose[:, 11, :] if left else pose[:, 12, :]
-    #     features = np.append(features, shoulder, axis = 1)
-
-    # loc_change = calc_loc_change(lmrk)
-    # features = np.append(features, loc_change, axis = 1)
 
     # print('Distance shape', dist.shape)
     # print('Angle shape', angle.shape)
