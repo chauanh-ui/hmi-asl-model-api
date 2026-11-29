@@ -1,17 +1,8 @@
 # Bàn giao phần HCI Feedback (Chi → Châu Anh), 29/11/2026
-
-Từ nay **Châu Anh phụ trách phần HCI phát hiện lỗi và feedback**: phía AI (phát hiện lỗi, sinh
-feedback, thích ứng cấp), phía FE (hiển thị) và phần viết báo cáo về feedback.
-Đánh giá model trên người thật bằng dữ liệu Signora Collector **vẫn do Chi làm**, không thuộc bàn giao này.
-
+ AI (phát hiện lỗi, sinh feedback, thích ứng cấp), phía FE (hiển thị)
 Đọc theo thứ tự: file này → [HANDOFF_FEEDBACK.md](HANDOFF_FEEDBACK.md) (API, quy tắc, số liệu) →
 [README.md](README.md) (cài đặt, cấu trúc thư mục).
 
-## 0. Chi cần làm (vài phút, Claude không làm thay được)
-
-- [ ] Thêm Châu Anh làm collaborator (quyền Write) cho `tree115/hmi-asl-model-api`
-      (GitHub → Settings → Collaborators).
-- [ ] Báo nhóm: phần feedback chuyển cho Châu Anh; nhánh `Tuyen` không merge (mục 6).
 
 ## 1. Hệ thống hiện tại (một lượt luyện chữ cái)
 
@@ -95,8 +86,7 @@ Số liệu đều đo trên ảnh chụp sẵn (ASL-HG...), **chưa đo trên n
    tay… hướng vào người". Nếu bị: đặt `AI_TEMPLATE_HANDEDNESS=Left`. Thử vài lần bằng tay trái.
 3. **Tô ngón sai** trên overlay `src/lib/vision.ts` bằng `feedbacks[0].highlight_landmarks`
    (cách vẽ trong HANDOFF_FEEDBACK.md). (Tùy chọn) hiện `descriptors` "Bạn: nắm tay · Mẫu: duỗi cả bốn ngón".
-4. **Thử feedback có kế hoạch + ghi log** (kiểm tra câu nhắc, khác với đánh giá model bằng Collector
-   của Chi): thêm chế độ ghi log trên AI (bật
+4. **Thử feedback có kế hoạch + ghi log** (kiểm tra câu nhắc): thêm chế độ ghi log trên AI (bật
    bằng biến môi trường, ghi landmark + kết quả ra JSONL) rồi cố ý làm sai theo bảng:
 
    | Luyện | Làm | Câu đúng phải nói |
@@ -122,17 +112,6 @@ Chưa làm được và lý do (ghi vào báo cáo phần giới hạn): vị tr
 landmark thân người); ngưỡng "10 cm" (landmark không có đơn vị thật); DTW cho ký hiệu động (thiếu chuỗi
 mẫu từng từ); từ V2 chỉ biết đúng/sai.
 
-## 6. Nhánh `Tuyen` (review 29/11): không merge
-
-- Server không khởi động: `models/onnx_alphabet/preprocessing.py` bị định dạng lại → lệch checksum;
-  `features/feature_extraction.py` import `mediapipe`, `scipy` (không có trong requirements).
-- Tách từ commit cũ `dcb8261`: thiếu `/feedback`, model từ GestureSign, README mới của `main`.
-- Mẫu chuẩn bị lật ngược tay phải: chữ A làm đúng bằng tay phải bị điểm hướng 46,7 thay vì 86,6.
-- `/predict/landmarks` bắt buộc `handedness` (thiếu → 422); bỏ vị trí (44 đặc trưng) làm hỏng test.
-- Commit kèm 26.000 ảnh dataset, ảnh debug, file 7,8 MB.
-- Đã lấy vào `chi/feedback-primary`: đặc trưng phân biệt từng cặp chữ (câu nhắc cho cặp dễ nhầm
-  ổn định hơn), điểm từng ngón. Đã thử ngưỡng MAD: tệ hơn (báo lệch khi làm đúng 61% → 87,5%), không
-  dùng. Số liệu: HANDOFF_FEEDBACK.md, mục "Lấy ý tưởng từ nhánh Tuyen".
 
 ## 7. Nếu dùng Claude Code để làm tiếp
 
