@@ -86,17 +86,21 @@ Số liệu đều đo trên ảnh chụp sẵn (ASL-HG...), **chưa đo trên n
 
 ### FE — màn luyện chữ cái (`src/pages/S3Practice.tsx`, số dòng ở commit dbbef7b)
 
+Đã sửa trên nhánh **`chi/fe-feedback-fixes`** (repo `chauanh-ui/hmi-asl-app`, từ `thuong` @ dbbef7b) — PR vào `thuong`:
+
 | # | Lỗi | Ở đâu | Hậu quả | Cách sửa |
 | --- | --- | --- | --- | --- |
-| F1 | Lượt không chấm được hiện **mã lỗi tiếng Anh**: `setHint(fb.reason ?? …)` | ~dòng 368 | Người học thấy "uncertain", "no_hand", "invalid_landmarks" | Đổi sang câu tiếng Việt: uncertain → "Chưa nhận ra chữ, giữ tay yên và rõ hơn rồi thử lại"; no_hand → "Chưa thấy tay trong khung hình"… |
-| F2 | Dòng "**Ưu tiên sửa: orientation — Chỉnh theo gợi ý rồi bấm Chấm**" lấy từ feedback của BE | ~dòng 1081 (`feedback?.priority_errors`) | Tên thành phần tiếng Anh, nhắc bấm nút "Chấm" không còn tồn tại, có lúc lệch với feedback AI | Bỏ dòng này, hoặc lấy từ `aiFeedback` |
-| F3 | Trên camera chỉ hiện `message` chung ("Hình dạng bàn tay của bạn chưa giống mẫu."), **không hiện `hint`** | ~dòng 893–902 | Phần cụ thể nhất (ngón nào, làm gì) chỉ nằm ở panel bên phải | Hiện `aiFeedback.hint` trên camera |
-| F4 | **Cấp 2 (ComparePanel) và cấp 3 (Level3Guide) dùng luật riêng của FE** (`computeDeviations`, `buildFixHints`), không dùng chẩn đoán của AI | ~dòng 915–925, 1124–1136 | Cấp 2/3 có thể nói khác với câu cấp 1 của AI | Cho ComparePanel/Level3Guide nhận `aiFeedback` (`hint`, `highlight_landmarks`, `details`), bỏ chẩn đoán riêng của FE |
-| F5 | Chưa tô ngón sai (`highlight_landmarks`) và chưa hiện `descriptors` | `src/lib/vision.ts` | Người học không thấy sai ở đâu trên tay mình | Vẽ điểm + đoạn nối cùng ngón bằng màu cảnh báo (cách vẽ trong HANDOFF_FEEDBACK.md). Tùy chọn: "Bạn: nắm tay · Mẫu: duỗi cả bốn ngón" |
-| F6 | Cấp 2 trên camera **giống hệt** cấp 1 (cùng `message`) | ~dòng 899 | Người học không thấy feedback "tăng cấp" | Cấp 2 hiện hint + tô ngón (F3, F5) |
-| F7 | Khóa lịch sử `feedback_history_{user}_{item}` không có `feedbackMode` | ~dòng 88 | Đổi Fixed ↔ Adaptive giữa chừng thì dùng chung lịch sử, cấp bị mang sang | Thêm mode vào khóa |
-| F8 | Điểm lượt sai = `30 + confidence × 40`, confidence là độ chắc của **chữ sai** | ~dòng 421 | Làm sai mà classifier càng chắc thì điểm càng cao | Lượt sai dùng điểm cố định hoặc `detection.score` |
-| F9 | J/Z bị ghi là "từ"; gợi ý "dễ nhầm 4/1/9" (model không nhận chữ số); chữ Q dùng nhầm video P (BE `app/seed.py` `MEDIA_BY_LABEL`) | nhiều chỗ | Nhầm lẫn nhỏ | Sửa chữ/dữ liệu |
+| F1 | Lượt không chấm được hiện **mã lỗi tiếng Anh**: `setHint(fb.reason ?? …)` | ~dòng 368 | Người học thấy "uncertain", "no_hand", "invalid_landmarks" | **Đã sửa**: map câu tiếng Việt (`REASON_HINTS`) |
+| F2 | Dòng "**Ưu tiên sửa: orientation — Chỉnh theo gợi ý rồi bấm Chấm**" lấy từ feedback của BE | ~dòng 1081 (`feedback?.priority_errors`) | Tên thành phần tiếng Anh, nhắc bấm nút "Chấm" không còn tồn tại, có lúc lệch với feedback AI | **Đã sửa**: bỏ dòng này (feedback AI đã hiện trên camera + panel) |
+| F3 | Trên camera chỉ hiện `message` chung, **không hiện `hint`** | ~dòng 893–902 | Phần cụ thể nhất (ngón nào, làm gì) chỉ nằm ở panel bên phải | **Đã sửa**: `aiFeedback.hint` hiện ngay trên camera |
+| F4 | **Cấp 2 (ComparePanel) và cấp 3 (Level3Guide) dùng luật riêng của FE**, không dùng chẩn đoán của AI | ~dòng 915–925, 1124–1136 | Cấp 2/3 có thể nói khác với câu cấp 1 của AI | **Đã sửa**: 2 panel nhận `aiFeedback` (hint, highlight_landmarks, details, steps); đường mock giữ luật cũ |
+| F5 | Chưa tô ngón sai (`highlight_landmarks`) và chưa hiện `descriptors` | `src/lib/vision.ts` | Người học không thấy sai ở đâu trên tay mình | **Đã sửa**: tô điểm + đoạn nối cùng ngón màu cảnh báo trên camera và khung "BẠN" của ComparePanel; vẽ khung xương mẫu Cấp 2 (`visual`) màu riêng kèm nhãn "Mẫu tham khảo". `descriptors` chưa hiển thị (tùy chọn) |
+| F6 | Cấp 2 trên camera **giống hệt** cấp 1 (cùng `message`) | ~dòng 899 | Người học không thấy feedback "tăng cấp" | **Đã sửa**: cấp 2 có chip "Cấp 2" + hint + khung xương mẫu + tô ngón |
+| F7 | Khóa lịch sử không có `feedbackMode` | ~dòng 88 | Đổi Fixed ↔ Adaptive giữa chừng thì dùng chung lịch sử, cấp bị mang sang | **Đã sửa**: khóa thêm mode |
+| F8 | Điểm lượt sai = `30 + confidence × 40` (confidence của **chữ sai**) | ~dòng 421 | Làm sai mà classifier càng chắc thì điểm càng cao | **Đã sửa**: lượt sai điểm cố định 30 |
+| F9 | J/Z bị ghi là "từ"; gợi ý "dễ nhầm 4/1/9"; chữ Q dùng video P | nhiều chỗ | Nhầm lẫn nhỏ | **Đã sửa phần digits**: bỏ chữ số khỏi `confusable_with` (B→D, D→B). Còn lại **không tái hiện được**: FE mock và BE seed đều không có item J/Z hay media chữ (BE chỉ seed A–E + 6 từ, không có `MEDIA_BY_LABEL` ở bất kỳ nhánh nào của `hci_backend`) — khi nhóm thêm bài J/Z nhớ đặt là chữ cái, không phải "từ" |
+
+Kèm theo: `computeAdaptiveLevel` của mock (đường không hỗ trợ) về đúng quy tắc đã chốt — sai 3 lần liên tiếp → cấp 2, 6 lần → cấp 3; type `FeedbackItem`/`FeedbackResponse` cập nhật đủ theo schema AI.
 
 ### AI (`chi/feedback-primary`)
 
@@ -126,12 +130,12 @@ Số liệu đều đo trên ảnh chụp sẵn (ASL-HG...), **chưa đo trên n
 
 ## 7. Thứ tự đề xuất
 
-1. F1, F2, F3 (nhỏ, sửa nhanh, người học thấy ngay).
-2. Thử bảng mục 6 (kiểm tra A2, A4) trước buổi user test.
-3. F5 + F6: tô ngón sai, cấp 2 khác cấp 1 (AI đã trả đủ `highlight_landmarks`, `visual`, `steps`).
-4. ~~A1 rồi F4~~: A1 đã làm — FE còn F4: ComparePanel/Level3Guide lấy `aiFeedback` thay chẩn đoán riêng.
+1. ~~F1, F2, F3~~ **đã sửa** (nhánh FE `chi/fe-feedback-fixes`, xem bảng mục 5).
+2. Thử bảng mục 6 (kiểm tra A2, A4) trước buổi user test — **việc còn lại, cần người + webcam**.
+3. ~~F5 + F6~~ **đã sửa** (tô ngón sai, khung xương mẫu Cấp 2, chip cấp).
+4. ~~A1 + F4~~ **đã sửa**: AI trả `visual`/`steps`, ComparePanel/Level3Guide lấy từ AI.
 5. ~~A6 (chế độ log)~~ đã làm; còn thu số liệu người thật: bật `AI_FEEDBACK_LOG` khi thử bảng mục 6.
-6. Merge `chi/feedback-primary` vào `main` bằng PR; FE sửa trên nhánh riêng rồi PR vào `thuong`.
+6. Merge `chi/feedback-primary` vào `main` bằng PR; FE: PR `chi/fe-feedback-fixes` vào `thuong`, sau đó merge `thuong` vào nhánh production của nhóm.
 
 Chưa làm được và lý do (ghi vào báo cáo phần giới hạn): vị trí so với đầu/ngực (màn chữ cái không có
 landmark thân người); ngưỡng "10 cm" (landmark không có đơn vị thật).
